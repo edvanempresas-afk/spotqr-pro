@@ -84,3 +84,86 @@ video.cover-loop-video::-webkit-media-controls-enclosure {
   pointer-events: none !important;
 }
 
+/* Linktree PRO Bio Page Animations */
+@keyframes ltFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ltShimmerSweep {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+  55%, 100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+@keyframes ltFloatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes ltAuroraDrift {
+  0%, 100% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) scale(1.08);
+  }
+}
+
+@keyframes ltPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 26px 4px rgba(16, 185, 129, 0.45);
+  }
+}
+
+@keyframes ltParticleDrift {
+  0%, 100% {
+    transform: translateY(0px) scale(0.9);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateY(-14px) scale(1.15);
+    opacity: 0.85;
+  }
+}
+
+.lt-animate-cascade {
+  animation: ltFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lt-animate-float {
+  animation: ltFloatSlow 4s ease-in-out infinite;
+}
+
+.lt-animate-pulse-glow {
+  animation: ltPulseGlow 2.4s ease-in-out infinite;
+}
+
+.lt-shimmer-beam {
+  animation: ltShimmerSweep 3.2s ease-in-out infinite;
+}
+
+.lt-aurora-blob {
+  animation: ltAuroraDrift 11s ease-in-out infinite;
+}
+
+.lt-particle-dot {
+  animation: ltParticleDrift 5s ease-in-out infinite;
+}
+

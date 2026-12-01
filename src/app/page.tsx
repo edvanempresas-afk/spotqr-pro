@@ -488,6 +488,16 @@ export default function HomePage() {
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span>Molduras com Chamada para Ação (CTA)</span>
                     </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <Link href="/calculadora" className="hover:text-emerald-300 underline underline-offset-2">
+                        Calculadora de Precificação (2 usos/dia)
+                      </Link>
+                    </div>
+                    <div className="flex items-center gap-2 text-slate-500">
+                      <X className="w-4 h-4 text-slate-600 shrink-0" />
+                      <span>Sem Linktree Dinâmico Personalizado (Exclusivo PRO)</span>
+                    </div>
                     <div className="flex items-center gap-2 text-slate-500">
                       <X className="w-4 h-4 text-slate-600 shrink-0" />
                       <span>Sem logomarca ou imagem no centro (Exclusivo PRO)</span>
@@ -544,6 +554,14 @@ export default function HomePage() {
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span><strong>QR Code Dinâmico com Link Curto Editável</strong></span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span><strong>Criador de Linktree Dinâmico (Catálogo em 1º + Redes &amp; Animações)</strong></span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span><strong>Calculadora Inteligente de Precificação Ilimitada</strong></span>
                     </div>
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />

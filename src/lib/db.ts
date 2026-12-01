@@ -25,7 +25,24 @@ import {
   PixKeyType,
   ReferralConversion,
   AffiliatePayout,
+  LinktreeConfig,
+  CalculatorDailyUsageRecord,
+  PricingCalculationHistoryItem,
 } from './types';
+import {
+  BusinessSegmentId,
+  inferBusinessSegmentFromText,
+  isValidBusinessSegment,
+} from './business-segments';
+import {
+  PricingCalculationResult,
+  getTodayBrtDateKey,
+} from './pricing-calculator';
+import {
+  createDefaultLinktreeConfig,
+  detectSocialNetworkFromUrl,
+  sanitizePublicHref,
+} from './linktree';
 import { calculateCustomizedUnitPrice } from './flavors';
 import { getItemStockInfo } from './stock';
 import { DEMO_PAYMENTS } from './payments';
@@ -60,6 +77,8 @@ interface DatabaseSchema {
   orders?: Record<string, StoreOrder>;
   referralConversions?: Record<string, ReferralConversion>;
   affiliatePayouts?: Record<string, AffiliatePayout>;
+  linktrees?: Record<string, LinktreeConfig>;
+  calculatorUsage?: Record<string, CalculatorDailyUsageRecord>;
 }
 
 export function hashClientPassword(password: string): string {
@@ -1072,6 +1091,28 @@ export async function reconcileCloudSlugMigrations(): Promise<void> {
       await persistMenuToCloud(db.menus[to]);
     }
     await deleteCloudMenu(from);
+
+    db.linktrees = db.linktrees || {};
+    if (!db.linktrees[to]) {
+      await syncLinktreeFromCloud(from);
+      const loadedLt = db.linktrees[from];
+      if (loadedLt) {
+        db.linktrees[to] = {
+          ...loadedLt,
+          slug: to,
+          storeSlug: to,
+          updatedAt: new Date().toISOString(),
+        };
+        delete db.linktrees[from];
+        saveDb(db);
+      }
+    }
+    if (db.linktrees[to]) {
+      await persistLinktreeToCloud(db.linktrees[to]);
+    }
+    if (getCloudKVConfig()) {
+      await kvRequest(['DEL', `spotqr:linktree:${from}`]);
+    }
   }
   await Promise.all([
     persistSliceToCloud('qrs'),
@@ -2148,6 +2189,7 @@ export function createClientUser(input: {
   whatsapp: string;
   passwordPlain: string;
   referredBy?: string;
+  businessSegment?: BusinessSegmentId;
 }): ClientUser {
   const db = ensureDb();
   if (!db.users) db.users = {};
@@ -2169,6 +2211,9 @@ export function createClientUser(input: {
     stub?.id ||
     `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const initialRecovery = generateFormattedSecurityCode('SPOT-REC');
+  const resolvedSegment = isValidBusinessSegment(input.businessSegment)
+    ? input.businessSegment
+    : stub?.businessSegment;
   const user: ClientUser = {
     id,
     name: input.name.trim(),
@@ -2180,6 +2225,7 @@ export function createClientUser(input: {
     recoveryCodeHash: initialRecovery.hash,
     recoveryCodeHint: initialRecovery.hint,
     referredBy: (input.referredBy || stub?.referredBy || '').trim().toLowerCase() || undefined,
+    businessSegment: resolvedSegment,
     createdAt: stub?.createdAt || new Date().toISOString(),
   };
 
@@ -4180,6 +4226,497 @@ export function getAffiliateDashboardData(userId: string) {
     payouts,
   };
 }
+
+// ============================================================
+// BUSINESS SEGMENT PROFILE, LINKTREE PRO & PRICING CALCULATOR
+// ============================================================
+
+export function updateClientBusinessSegment(
+  userId: string,
+  email: string,
+  segment: BusinessSegmentId
+): ClientUser | null {
+  const db = ensureDb();
+  if (!db.users) return null;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const target =
+    db.users[userId] ||
+    Object.values(db.users).find(
+      (u) => u.email.trim().toLowerCase() === cleanEmail
+    );
+  if (!target) return null;
+  target.businessSegment = segment;
+  db.users[target.id] = target;
+  saveDb(db);
+  return target;
+}
+
+export function isUserProActive(
+  userId?: string,
+  email?: string,
+  isAdmin?: boolean
+): boolean {
+  if (isAdmin) return true;
+  if (!userId && !email) return false;
+  const account = resolveAccountProEntitlement(userId, email);
+  if (account.isPaid) return true;
+  const userQRs = getDynamicQRsByOwner(userId || '', email);
+  return userQRs.some((q) => isProStillValid(q));
+}
+
+export function getSuggestedSegmentForUser(
+  user?: Pick<ClientUser, 'id' | 'email' | 'businessName' | 'businessSegment'> | null
+): BusinessSegmentId {
+  if (user?.businessSegment && isValidBusinessSegment(user.businessSegment)) {
+    return user.businessSegment;
+  }
+  const db = ensureDb();
+  const userQRs = user ? getDynamicQRsByOwner(user.id, user.email) : [];
+  const primaryQr = userQRs.find((q) => isProStillValid(q)) || userQRs[0];
+  const primaryMenu = primaryQr ? db.menus?.[primaryQr.slug] : undefined;
+  const combinedText = [
+    user?.businessName || '',
+    primaryQr?.title || '',
+    primaryMenu?.title || '',
+    primaryMenu?.description || '',
+    ...(primaryMenu?.categories?.map((c) => c.name) || []),
+    ...(primaryMenu?.items?.slice(0, 6).map((i) => i.name) || []),
+  ].join(' ');
+  const fallbackMode =
+    primaryMenu?.mode ||
+    (primaryQr?.type === 'catalog'
+      ? 'catalog'
+      : primaryQr?.type === 'menu'
+      ? 'menu'
+      : undefined);
+  return inferBusinessSegmentFromText(combinedText, fallbackMode);
+}
+
+export async function syncLinktreeFromCloud(slug: string): Promise<void> {
+  if (!slug || !getCloudKVConfig()) return;
+  const raw = await kvRequest(['GET', `spotqr:linktree:${slug}`]);
+  if (typeof raw !== 'string' || !raw) return;
+  try {
+    const parsed: LinktreeConfig = JSON.parse(raw);
+    const db = ensureDb();
+    db.linktrees = db.linktrees || {};
+    db.linktrees[slug] = parsed;
+    saveDb(db);
+  } catch {
+    // Ignore malformed linktree record
+  }
+}
+
+export async function persistLinktreeToCloud(
+  config: LinktreeConfig
+): Promise<void> {
+  if (!config?.slug || !getCloudKVConfig()) return;
+  await kvRequest([
+    'SET',
+    `spotqr:linktree:${config.slug}`,
+    JSON.stringify(config),
+  ]);
+}
+
+export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
+  linktree: LinktreeConfig;
+  storeSlug: string;
+  storeMode: 'menu' | 'catalog';
+  storeTitle: string;
+  isPro: boolean;
+  qr?: DynamicQRRecord;
+  menu?: RestaurantMenu;
+} | null> {
+  await syncDbFromCloud();
+  const db = ensureDb();
+  const resolved = await resolveShowcaseForOrderAsync(db, rawSlug);
+  if (!resolved) {
+    return null;
+  }
+
+  const storeSlug = resolved.slug;
+  const qr = resolved.qr || findAssociatedQRForSlugs(db, [rawSlug, storeSlug]);
+  const menu = resolved.menu;
+  const storeMode: 'menu' | 'catalog' =
+    menu?.mode === 'catalog' || qr?.type === 'catalog' ? 'catalog' : 'menu';
+  const storeTitle = menu?.title || qr?.title || storeSlug;
+
+  const isPro = Boolean(
+    storeSlug === 'demo-restaurante' ||
+      storeSlug === 'demo-catalogo' ||
+      isProStillValid(qr) ||
+      resolveAccountProEntitlement(
+        qr?.ownerId || menu?.ownerId,
+        qr?.ownerEmail || menu?.ownerEmail
+      ).isPaid
+  );
+
+  db.linktrees = db.linktrees || {};
+  const aliases = collectSlugAliases(
+    db,
+    rawSlug,
+    storeSlug,
+    qr?.slug,
+    qr?.customSlug,
+    qr?.originalSlug,
+    qr?.linkedMenuId
+  );
+
+  let existing: LinktreeConfig | undefined;
+  for (const cand of aliases) {
+    await syncLinktreeFromCloud(cand);
+    if (db.linktrees[cand]) {
+      existing = db.linktrees[cand];
+      break;
+    }
+  }
+
+  const defaults = createDefaultLinktreeConfig({
+    storeSlug,
+    storeTitle,
+    storeMode,
+    bio: menu?.description,
+    avatarUrl: menu?.logoImage || qr?.qrConfig?.logoUrl || '',
+    accentColor: menu?.themeColor,
+    whatsappPhone: menu?.whatsappNumber || qr?.qrConfig?.whatsappPhone,
+    instagramHandle: qr?.qrConfig?.instagramHandle,
+    address: menu?.address,
+    ownerId: qr?.ownerId || menu?.ownerId,
+    ownerEmail: qr?.ownerEmail || menu?.ownerEmail,
+  });
+
+  const merged: LinktreeConfig = existing
+    ? {
+        ...defaults,
+        ...existing,
+        slug: storeSlug,
+        storeSlug,
+        storeMode,
+        customLinks: Array.isArray(existing.customLinks)
+          ? existing.customLinks
+          : defaults.customLinks,
+        socialLinks: Array.isArray(existing.socialLinks)
+          ? existing.socialLinks
+          : defaults.socialLinks,
+      }
+    : defaults;
+
+  return {
+    linktree: merged,
+    storeSlug,
+    storeMode,
+    storeTitle,
+    isPro,
+    qr,
+    menu,
+  };
+}
+
+export async function saveLinktreeForStoreAsync(params: {
+  rawSlug: string;
+  incoming: Partial<LinktreeConfig>;
+  user?: ClientUser | null;
+  isAdmin?: boolean;
+}): Promise<{
+  success: boolean;
+  status?: number;
+  error?: string;
+  linktree?: LinktreeConfig;
+}> {
+  const current = await resolveLinktreeForStoreAsync(params.rawSlug);
+  if (!current) {
+    return {
+      success: false,
+      status: 404,
+      error: 'Loja / catálogo não encontrado.',
+    };
+  }
+
+  const db = ensureDb();
+  const { storeSlug, storeMode, isPro, qr, menu, linktree: prev } = current;
+
+  if (!params.isAdmin) {
+    if (!params.user) {
+      return {
+        success: false,
+        status: 401,
+        error: 'Faça login para editar seu Linktree PRO.',
+      };
+    }
+    const allowed = isUserStoreOrderManager(
+      db,
+      params.user,
+      storeSlug,
+      qr?.ownerId || menu?.ownerId,
+      qr?.ownerEmail || menu?.ownerEmail
+    );
+    if (!allowed) {
+      return {
+        success: false,
+        status: 403,
+        error: 'Você não tem permissão para editar o Linktree desta loja.',
+      };
+    }
+  }
+
+  if (!isPro) {
+    return {
+      success: false,
+      status: 403,
+      error:
+        'O Criador de Linktree Dinâmico é exclusivo do Plano PRO. Ative o PRO para publicar sua bio personalizada!',
+    };
+  }
+
+  const inc = params.incoming || {};
+  const cleanCustomLinks = Array.isArray(inc.customLinks)
+    ? inc.customLinks.slice(0, 20).map((lnk, idx) => ({
+        id: String(lnk.id || `lnk-${Date.now()}-${idx}`).slice(0, 48),
+        title: String(lnk.title || 'Link').trim().slice(0, 80) || 'Link',
+        subtitle: lnk.subtitle
+          ? String(lnk.subtitle).trim().slice(0, 90)
+          : undefined,
+        url: sanitizePublicHref(String(lnk.url || '')),
+        icon: lnk.icon ? String(lnk.icon).trim().slice(0, 8) : undefined,
+        badge: lnk.badge
+          ? String(lnk.badge).trim().toUpperCase().slice(0, 16)
+          : undefined,
+        highlight: Boolean(lnk.highlight),
+        isActive: lnk.isActive !== false,
+        clicks:
+          prev.customLinks.find((p) => p.id === lnk.id)?.clicks ??
+          (typeof lnk.clicks === 'number' ? lnk.clicks : 0),
+      }))
+    : prev.customLinks;
+
+  const cleanSocialLinks = Array.isArray(inc.socialLinks)
+    ? inc.socialLinks
+        .slice(0, 16)
+        .filter((s) => String(s.url || '').trim().length > 0)
+        .map((s, idx) => {
+          const detected =
+            s.network || detectSocialNetworkFromUrl(String(s.url || ''));
+          return {
+            id: String(s.id || `soc-${Date.now()}-${idx}`).slice(0, 48),
+            network: detected,
+            url: sanitizePublicHref(String(s.url || ''), detected),
+            label: s.label ? String(s.label).trim().slice(0, 30) : undefined,
+          };
+        })
+    : prev.socialLinks;
+
+  const cleanAvatar =
+    typeof inc.avatarUrl === 'string'
+      ? inc.avatarUrl.trim().slice(0, 400_000)
+      : prev.avatarUrl;
+
+  const nextConfig: LinktreeConfig = {
+    slug: storeSlug,
+    storeSlug,
+    storeMode,
+    displayName:
+      String(inc.displayName || prev.displayName).trim().slice(0, 60) ||
+      prev.displayName,
+    bio: String(inc.bio ?? prev.bio).trim().slice(0, 180),
+    avatarUrl:
+      cleanAvatar &&
+      (cleanAvatar.startsWith('data:image/') ||
+        cleanAvatar.startsWith('/') ||
+        /^https?:\/\//i.test(cleanAvatar))
+        ? cleanAvatar
+        : prev.avatarUrl,
+    avatarShape: inc.avatarShape || prev.avatarShape,
+    themePreset: inc.themePreset || prev.themePreset,
+    accentColor:
+      typeof inc.accentColor === 'string' &&
+      /^#[0-9a-f]{3,8}$/i.test(inc.accentColor.trim())
+        ? inc.accentColor.trim()
+        : prev.accentColor,
+    buttonShape: inc.buttonShape || prev.buttonShape,
+    animationStyle: inc.animationStyle || prev.animationStyle,
+    backgroundStyle: inc.backgroundStyle || prev.backgroundStyle,
+    socialPosition: inc.socialPosition === 'bottom' ? 'bottom' : 'top',
+    socialDockStyle: inc.socialDockStyle || prev.socialDockStyle,
+    showVerifiedBadge:
+      typeof inc.showVerifiedBadge === 'boolean'
+        ? inc.showVerifiedBadge
+        : prev.showVerifiedBadge ?? true,
+    primaryCatalogTitle:
+      String(inc.primaryCatalogTitle || prev.primaryCatalogTitle)
+        .trim()
+        .slice(0, 80) || prev.primaryCatalogTitle,
+    primaryCatalogSubtitle:
+      typeof inc.primaryCatalogSubtitle === 'string'
+        ? inc.primaryCatalogSubtitle.trim().slice(0, 100) || undefined
+        : prev.primaryCatalogSubtitle,
+    primaryCatalogBadge:
+      typeof inc.primaryCatalogBadge === 'string'
+        ? inc.primaryCatalogBadge.trim().toUpperCase().slice(0, 18) || undefined
+        : prev.primaryCatalogBadge,
+    primaryCatalogIcon:
+      typeof inc.primaryCatalogIcon === 'string'
+        ? inc.primaryCatalogIcon.trim().slice(0, 8) || undefined
+        : prev.primaryCatalogIcon,
+    primaryCatalogClicks: prev.primaryCatalogClicks || 0,
+    customLinks: cleanCustomLinks,
+    socialLinks: cleanSocialLinks,
+    viewsCount: prev.viewsCount || 0,
+    ownerId: qr?.ownerId || menu?.ownerId || params.user?.id || prev.ownerId,
+    ownerEmail:
+      qr?.ownerEmail || menu?.ownerEmail || params.user?.email || prev.ownerEmail,
+    updatedAt: new Date().toISOString(),
+  };
+
+  db.linktrees = db.linktrees || {};
+  db.linktrees[storeSlug] = nextConfig;
+  saveDb(db);
+  await persistLinktreeToCloud(nextConfig);
+
+  return { success: true, linktree: nextConfig };
+}
+
+export async function recordLinktreeEventAsync(
+  rawSlug: string,
+  event: 'view' | 'primary_click' | 'custom_click',
+  linkId?: string
+): Promise<boolean> {
+  const resolved = await resolveLinktreeForStoreAsync(rawSlug);
+  if (!resolved || !resolved.isPro) return false;
+
+  const db = ensureDb();
+  const cfg = { ...resolved.linktree };
+  if (event === 'view') {
+    cfg.viewsCount = (cfg.viewsCount || 0) + 1;
+  } else if (event === 'primary_click') {
+    cfg.primaryCatalogClicks = (cfg.primaryCatalogClicks || 0) + 1;
+  } else if (event === 'custom_click' && linkId) {
+    cfg.customLinks = cfg.customLinks.map((l) =>
+      l.id === linkId ? { ...l, clicks: (l.clicks || 0) + 1 } : l
+    );
+  }
+
+  db.linktrees = db.linktrees || {};
+  db.linktrees[cfg.slug] = cfg;
+  saveDb(db);
+  await persistLinktreeToCloud(cfg);
+  return true;
+}
+
+export const FREE_CALCULATOR_DAILY_LIMIT = 2;
+
+export async function getCalculatorDailyUsageAsync(userKey: string): Promise<{
+  dateKey: string;
+  count: number;
+  history: PricingCalculationHistoryItem[];
+}> {
+  const db = ensureDb();
+  db.calculatorUsage = db.calculatorUsage || {};
+  const todayKey = getTodayBrtDateKey();
+  const memRec = db.calculatorUsage[userKey];
+  let cloudRec: CalculatorDailyUsageRecord | null = null;
+
+  if (getCloudKVConfig()) {
+    const raw = await kvRequest(['GET', `spotqr:calc_usage:${userKey}`]);
+    if (typeof raw === 'string' && raw) {
+      try {
+        cloudRec = JSON.parse(raw) as CalculatorDailyUsageRecord;
+      } catch {
+        cloudRec = null;
+      }
+    }
+  }
+
+  const memTodayCount = memRec?.dateKey === todayKey ? memRec.count || 0 : 0;
+  const cloudTodayCount =
+    cloudRec?.dateKey === todayKey ? cloudRec.count || 0 : 0;
+  const count = Math.max(memTodayCount, cloudTodayCount);
+  const history =
+    (cloudRec?.history && cloudRec.history.length > 0
+      ? cloudRec.history
+      : memRec?.history) || [];
+
+  const normalized: CalculatorDailyUsageRecord = {
+    userKey,
+    dateKey: todayKey,
+    count,
+    updatedAt: new Date().toISOString(),
+    history,
+  };
+  db.calculatorUsage[userKey] = normalized;
+  return { dateKey: todayKey, count, history };
+}
+
+export async function consumeCalculatorDailyUseAsync(params: {
+  userKey: string;
+  isPro: boolean;
+  result: PricingCalculationResult;
+}): Promise<{
+  allowed: boolean;
+  dateKey: string;
+  usedToday: number;
+  limit: number | null;
+  remainingToday: number | null;
+  history: PricingCalculationHistoryItem[];
+}> {
+  const current = await getCalculatorDailyUsageAsync(params.userKey);
+  if (!params.isPro && current.count >= FREE_CALCULATOR_DAILY_LIMIT) {
+    return {
+      allowed: false,
+      dateKey: current.dateKey,
+      usedToday: current.count,
+      limit: FREE_CALCULATOR_DAILY_LIMIT,
+      remainingToday: 0,
+      history: current.history,
+    };
+  }
+
+  const nextCount = current.count + 1;
+  const historyEntry: PricingCalculationHistoryItem = {
+    id: `calc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    segmentId: params.result.segmentId,
+    productName: params.result.productName,
+    suggestedPrice: params.result.suggestedPrice,
+    unitTotalDirectCost: params.result.unitTotalDirectCost,
+    netProfitPerUnit: params.result.netProfitPerUnit,
+    realProfitMarginPercent: params.result.realProfitMarginPercent,
+    totalLaborHours: params.result.totalLaborHours,
+    calculatedAt: params.result.calculatedAt,
+  };
+  const nextHistory = [historyEntry, ...current.history].slice(0, 15);
+
+  const nextRecord: CalculatorDailyUsageRecord = {
+    userKey: params.userKey,
+    dateKey: current.dateKey,
+    count: nextCount,
+    updatedAt: new Date().toISOString(),
+    history: nextHistory,
+  };
+
+  const db = ensureDb();
+  db.calculatorUsage = db.calculatorUsage || {};
+  db.calculatorUsage[params.userKey] = nextRecord;
+  saveDb(db);
+
+  if (getCloudKVConfig()) {
+    await kvRequest([
+      'SET',
+      `spotqr:calc_usage:${params.userKey}`,
+      JSON.stringify(nextRecord),
+    ]);
+  }
+
+  return {
+    allowed: true,
+    dateKey: current.dateKey,
+    usedToday: nextCount,
+    limit: params.isPro ? null : FREE_CALCULATOR_DAILY_LIMIT,
+    remainingToday: params.isPro
+      ? null
+      : Math.max(0, FREE_CALCULATOR_DAILY_LIMIT - nextCount),
+    history: nextHistory,
+  };
+}
+
 
 
 

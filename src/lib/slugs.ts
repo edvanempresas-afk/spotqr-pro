@@ -14,6 +14,8 @@ const RESERVED_SLUGS = new Set([
   'r',
   'cardapio',
   'catalogo',
+  'bio',
+  'calculadora',
   'precos',
   'gerador',
   'desenvolvedor',

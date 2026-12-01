@@ -20,7 +20,12 @@ import {
   peekExistingMenuBySlug,
   persistSliceToCloud,
   isCloudPersistenceConfigured,
+  updateClientBusinessSegment,
 } from '@/lib/db';
+import {
+  inferBusinessSegmentFromText,
+  isValidBusinessSegment,
+} from '@/lib/business-segments';
 import { isProStillValid } from '@/lib/pro-status';
 import {
   checkAndConsumeRateLimit,
@@ -97,6 +102,12 @@ export async function GET(req: NextRequest) {
       Number.isFinite(creditExpMs) &&
       Date.now() < creditExpMs;
     const hasActivePro = Boolean(activeProQR || hasAccountCredit || isAdmin);
+    const suggestedSegment = isValidBusinessSegment(safeUser.businessSegment)
+      ? safeUser.businessSegment
+      : inferBusinessSegmentFromText(
+          `${safeUser.businessName || ''} ${primaryStore?.title || ''}`,
+          primaryStore?.type || null
+        );
 
     return NextResponse.json(
       {
@@ -105,6 +116,7 @@ export async function GET(req: NextRequest) {
         isAdmin,
         cloudPersistenceEnabled,
         hasActivePro,
+        suggestedSegment,
         activeProSlug: activeProQR?.slug || primaryQR?.slug || null,
         activeProType:
           primaryStore?.type || activeProQR?.type || primaryQR?.type || null,
@@ -176,7 +188,45 @@ export async function POST(req: NextRequest) {
   try {
     await syncDbFromCloud();
     const body = await req.json();
-    const { action, name, businessName, email, whatsapp, password } = body;
+    const {
+      action,
+      name,
+      businessName,
+      businessSegment,
+      email,
+      whatsapp,
+      password,
+    } = body;
+
+    if (action === 'update_segment') {
+      const authed = getAuthenticatedClientUser(req);
+      if (!authed) {
+        return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+      }
+      if (!isValidBusinessSegment(businessSegment)) {
+        return NextResponse.json(
+          { error: 'Segmento de produto inválido.' },
+          { status: 400 }
+        );
+      }
+      const updated = updateClientBusinessSegment(
+        authed.id,
+        authed.email,
+        businessSegment
+      );
+      if (!updated) {
+        return NextResponse.json(
+          { error: 'Usuário não encontrado.' },
+          { status: 404 }
+        );
+      }
+      await persistSliceToCloud('users');
+      return NextResponse.json({
+        success: true,
+        businessSegment: updated.businessSegment,
+        user: sanitizeClientUser(updated),
+      });
+    }
 
     if (action === 'register') {
       if (!name || !email || !password) {
@@ -203,6 +253,9 @@ export async function POST(req: NextRequest) {
         const created = createClientUser({
           name: String(name),
           businessName: String(businessName || name),
+          businessSegment: isValidBusinessSegment(businessSegment)
+            ? businessSegment
+            : undefined,
           email: String(email),
           whatsapp: String(whatsapp || ''),
           passwordPlain: String(password),

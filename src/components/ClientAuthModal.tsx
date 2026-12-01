@@ -15,8 +15,13 @@ import {
   EyeOff,
   AlertCircle,
   Sparkles,
+  Tag,
 } from 'lucide-react';
 import PasswordRecoveryModal from './PasswordRecoveryModal';
+import {
+  BUSINESS_SEGMENTS,
+  BusinessSegmentId,
+} from '@/lib/business-segments';
 
 interface ClientAuthModalProps {
   isOpen: boolean;
@@ -40,6 +45,7 @@ export default function ClientAuthModal({
   const [tab, setTab] = useState<'register' | 'login'>(defaultTab);
   const [name, setName] = useState('');
   const [businessName, setBusinessName] = useState(defaultBusinessName);
+  const [businessSegment, setBusinessSegment] = useState<BusinessSegmentId>('comercio_varejo');
   const [whatsapp, setWhatsapp] = useState(defaultWhatsapp);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -80,6 +86,7 @@ export default function ClientAuthModal({
           action: tab,
           name,
           businessName: businessName || name,
+          businessSegment,
           whatsapp,
           email,
           password,
@@ -228,6 +235,31 @@ export default function ClientAuthModal({
                     className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  Qual o Ramo / Tipo de Produto do seu Negócio?
+                </label>
+                <div className="relative">
+                  <Tag className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={businessSegment}
+                    onChange={(e) =>
+                      setBusinessSegment(e.target.value as BusinessSegmentId)
+                    }
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white outline-none"
+                  >
+                    {BUSINESS_SEGMENTS.map((seg) => (
+                      <option key={seg.id} value={seg.id}>
+                        {seg.emoji} {seg.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Isso já deixa a Calculadora de Precificação configurada para o seu tipo de produto.
+                </p>
               </div>
             </>
           )}

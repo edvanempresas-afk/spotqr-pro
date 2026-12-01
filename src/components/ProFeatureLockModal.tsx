@@ -106,6 +106,16 @@ export default function ProFeatureLockModal({
               pro: '/catalogo/sua-loja',
             },
             {
+              name: 'Linktree Dinâmico com Catálogo em 1º',
+              free: 'Exclusivo PRO 🔒',
+              pro: 'Formas, Animações & Redes',
+            },
+            {
+              name: 'Calculadora Inteligente de Precificação',
+              free: 'Até 2x ao dia',
+              pro: 'Ilimitada + Histórico',
+            },
+            {
               name: 'Tempo de Download',
               free: 'Espera 5s',
               pro: 'Download Instantâneo',

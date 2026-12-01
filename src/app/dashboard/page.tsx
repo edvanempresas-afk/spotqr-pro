@@ -15,6 +15,9 @@ import FriendlySlugPanel from '@/components/FriendlySlugPanel';
 import ClientSecurityModal from '@/components/ClientSecurityModal';
 import { StoreOrdersModal } from '@/components/StoreOrdersModal';
 import ClientAffiliateModal from '@/components/ClientAffiliateModal';
+import LinktreeBuilderModal from '@/components/LinktreeBuilderModal';
+import PricingCalculatorModal from '@/components/PricingCalculatorModal';
+import { getBusinessSegmentPreset } from '@/lib/business-segments';
 import {
   QrCode,
   Sparkles,
@@ -45,6 +48,8 @@ import {
   Moon,
   Gift,
   Coins,
+  Calculator,
+  LayoutTemplate,
 } from 'lucide-react';
 import { DynamicQRRecord, QRConfig } from '@/lib/types';
 import {
@@ -119,6 +124,16 @@ export default function DashboardPage() {
     Record<string, { total: number; pending: number }>
   >({});
   const [isAffiliateModalOpen, setIsAffiliateModalOpen] = useState(false);
+  const [linktreeBuilderSlug, setLinktreeBuilderSlug] = useState<string | null>(
+    null
+  );
+  const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
+  const [calcQuotaSummary, setCalcQuotaSummary] = useState<{
+    isPro: boolean;
+    usedToday: number;
+    limit: number | null;
+    remainingToday: number | null;
+  } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [clientTheme, setClientTheme] = useState<'dark' | 'light'>('dark');
   const expiredSyncTriggeredRef = useRef<Set<string>>(new Set());
@@ -233,6 +248,23 @@ export default function DashboardPage() {
         .then((data) => {
           if (data?.success && data?.overview) {
             setOrdersOverview(data.overview);
+          }
+        })
+        .catch(() => {});
+
+      fetch('/api/pricing-calculator', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.success) {
+            setCalcQuotaSummary({
+              isPro: Boolean(data.isPro),
+              usedToday: Number(data.usedToday || 0),
+              limit: typeof data.limit === 'number' ? data.limit : null,
+              remainingToday:
+                typeof data.remainingToday === 'number'
+                  ? data.remainingToday
+                  : null,
+            });
           }
         })
         .catch(() => {});
@@ -1130,6 +1162,220 @@ export default function DashboardPage() {
               );
             })()}
 
+            {/* PRO & FREE CREATOR TOOLS: LINKTREE PRO + SMART PRICING CALCULATOR */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+              {/* Tool 1: Dynamic Linktree PRO */}
+              {(() => {
+                const proStore =
+                  qrs.find((q) => isProStillValid(q, nowMs)) || null;
+                const canUseLinktree = Boolean(proStore);
+                return (
+                  <div
+                    className={`p-5 rounded-2xl border-2 flex flex-col justify-between gap-4 transition ${
+                      canUseLinktree
+                        ? isLight
+                          ? 'bg-gradient-to-br from-emerald-50 to-teal-50 border-emerald-300 shadow-sm'
+                          : 'bg-gradient-to-br from-emerald-950/40 via-[#101829] to-slate-900 border-emerald-500/40'
+                        : isLight
+                        ? 'bg-white border-amber-300 shadow-sm'
+                        : 'bg-[#111827] border-amber-500/35'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                            canUseLinktree
+                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/35'
+                              : 'bg-amber-500/15 text-amber-400 border border-amber-500/35'
+                          }`}
+                        >
+                          <LayoutTemplate className="w-5 h-5" />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3
+                              className={`text-sm font-black ${
+                                isLight ? 'text-slate-900' : 'text-white'
+                              }`}
+                            >
+                              Criador de Linktree Dinâmico
+                            </h3>
+                            <span
+                              className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                canUseLinktree
+                                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/35'
+                                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                              }`}
+                            >
+                              {canUseLinktree ? '✓ PRO Liberado' : '🔒 Exclusivo PRO'}
+                            </span>
+                          </div>
+                          <p
+                            className={`text-xs leading-relaxed ${
+                              isLight ? 'text-slate-600' : 'text-slate-400'
+                            }`}
+                          >
+                            Formas, animações e ícones oficiais das redes sociais com seu{' '}
+                            <strong>Catálogo sempre em 1º lugar</strong> na bio.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!proStore) {
+                            const targetSlug = qrs[0]?.slug || '';
+                            setTargetUpgradeSlug(targetSlug);
+                            setLockFeatureTitle(
+                              'Criador de Linktree Dinâmico é Exclusivo PRO'
+                            );
+                            setLockFeatureDescription(
+                              `Personalize sua página de links com formas, animações, logos das redes sociais e seu catálogo sempre fixado como Link #1 ativando o Plano PRO por ${proPriceLabel}!`
+                            );
+                            setIsLockModalOpen(true);
+                            return;
+                          }
+                          setLinktreeBuilderSlug(proStore.slug);
+                        }}
+                        className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 ${
+                          canUseLinktree
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-glow'
+                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow'
+                        }`}
+                      >
+                        {canUseLinktree ? (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Montar Meu Linktree PRO</span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Liberar Linktree PRO</span>
+                          </>
+                        )}
+                      </button>
+
+                      {proStore && (
+                        <Link
+                          href={`/bio/${proStore.slug}`}
+                          target="_blank"
+                          className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+                            isLight
+                              ? 'bg-white hover:bg-slate-100 border-slate-300 text-slate-800'
+                              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                          }`}
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Ver /bio/{proStore.slug}</span>
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Tool 2: Smart Pricing Calculator */}
+              {(() => {
+                const isCalcPro =
+                  calcQuotaSummary?.isPro ?? activeProCount > 0;
+                const used = calcQuotaSummary?.usedToday ?? 0;
+                const limit = calcQuotaSummary?.limit ?? 2;
+                const segInfo = currentUser?.businessSegment
+                  ? getBusinessSegmentPreset(currentUser.businessSegment)
+                  : null;
+                return (
+                  <div
+                    className={`p-5 rounded-2xl border-2 flex flex-col justify-between gap-4 transition ${
+                      isLight
+                        ? 'bg-white border-sky-200 shadow-sm'
+                        : 'bg-[#111827] border-sky-500/35'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-sky-500/15 text-sky-400 border border-sky-500/35 flex items-center justify-center shrink-0">
+                        <Calculator className="w-5 h-5" />
+                      </div>
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3
+                            className={`text-sm font-black ${
+                              isLight ? 'text-slate-900' : 'text-white'
+                            }`}
+                          >
+                            Calculadora de Precificação
+                          </h3>
+                          <span
+                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                              isCalcPro
+                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/35'
+                                : 'bg-sky-500/15 text-sky-300 border border-sky-500/35'
+                            }`}
+                          >
+                            {isCalcPro
+                              ? '✓ PRO Ilimitada'
+                              : `Grátis: ${used}/${limit} hoje`}
+                          </span>
+                          {segInfo && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                              {segInfo.emoji} {segInfo.shortLabel}
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className={`text-xs leading-relaxed ${
+                            isLight ? 'text-slate-600' : 'text-slate-400'
+                          }`}
+                        >
+                          Descubra o preço ideal considerando insumos, horas manuais (opcional), taxas e lucro real.{' '}
+                          {!isCalcPro && '2 cálculos grátis por dia!'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsCalculatorOpen(true)}
+                        className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs transition shadow flex items-center gap-1.5"
+                      >
+                        <Calculator className="w-3.5 h-3.5" />
+                        <span>Abrir Calculadora</span>
+                      </button>
+
+                      {!isCalcPro && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTargetUpgradeSlug(qrs[0]?.slug || '');
+                            setLockFeatureTitle(
+                              'Calculadora de Precificação Ilimitada é do Plano PRO'
+                            );
+                            setLockFeatureDescription(
+                              `No plano Grátis você pode fazer 2 cálculos por dia. Assine o PRO por ${proPriceLabel} e calcule quantos produtos quiser + histórico salvo!`
+                            );
+                            setIsLockModalOpen(true);
+                          }}
+                          className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+                            isLight
+                              ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800'
+                              : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-300'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Liberar Ilimitado (PRO)</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
             {/* Voucher Redeem Option (Visible for both Free and PRO accounts) */}
             <VoucherRedeemBox
               stores={qrs}
@@ -1583,6 +1829,43 @@ export default function DashboardPage() {
                             </button>
                           )}
 
+                          {/* Linktree PRO Builder Button per store */}
+                          {(qr.type === 'menu' || qr.type === 'catalog' || qr.linkedMenuId) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!effectivePaid) {
+                                  setTargetUpgradeSlug(qr.slug);
+                                  setLockFeatureTitle(
+                                    'Criador de Linktree Dinâmico é Exclusivo PRO'
+                                  );
+                                  setLockFeatureDescription(
+                                    `Monte o Linktree oficial da loja ${qr.title} com formas, animações, ícones das redes sociais e seu catálogo fixo em 1º lugar ativando o Plano PRO por ${proPriceLabel}.`
+                                  );
+                                  setIsLockModalOpen(true);
+                                  return;
+                                }
+                                setLinktreeBuilderSlug(qr.slug);
+                              }}
+                              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                                effectivePaid
+                                  ? isLight
+                                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35'
+                                  : isLight
+                                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
+                              }`}
+                            >
+                              {effectivePaid ? (
+                                <LayoutTemplate className="w-3.5 h-3.5 text-emerald-500" />
+                              ) : (
+                                <Lock className="w-3.5 h-3.5 text-amber-500" />
+                              )}
+                              <span>Linktree / Bio</span>
+                            </button>
+                          )}
+
                           {/* Recurring Auto-Renew Saved Card Button */}
                           <button
                             type="button"
@@ -1883,6 +2166,52 @@ export default function DashboardPage() {
         isOpen={isAffiliateModalOpen}
         onClose={() => setIsAffiliateModalOpen(false)}
         currentUser={currentUser}
+      />
+
+      {linktreeBuilderSlug && (
+        <LinktreeBuilderModal
+          isOpen={Boolean(linktreeBuilderSlug)}
+          onClose={() => setLinktreeBuilderSlug(null)}
+          slug={linktreeBuilderSlug}
+          availableStores={qrs.filter((q) => isProStillValid(q, nowMs))}
+          onSwitchSlug={(nextSlug) => setLinktreeBuilderSlug(nextSlug)}
+          onSaved={() => fetchQRs()}
+          onRequirePro={(upgradeSlug) => {
+            setLinktreeBuilderSlug(null);
+            setTargetUpgradeSlug(upgradeSlug);
+            setLockFeatureTitle('Criador de Linktree Dinâmico é Exclusivo PRO');
+            setLockFeatureDescription(
+              `Ative o Plano PRO por ${proPriceLabel} para publicar sua página de Linktree com catálogo em 1º, animações e redes sociais.`
+            );
+            setIsLockModalOpen(true);
+          }}
+        />
+      )}
+
+      <PricingCalculatorModal
+        isOpen={isCalculatorOpen}
+        onClose={() => {
+          setIsCalculatorOpen(false);
+          fetchQRs();
+        }}
+        themeMode={clientTheme}
+        onRequirePro={(title, desc) => {
+          setIsCalculatorOpen(false);
+          setTargetUpgradeSlug(qrs[0]?.slug || '');
+          setLockFeatureTitle(
+            title || 'Calculadora de Precificação Ilimitada é do Plano PRO'
+          );
+          setLockFeatureDescription(
+            desc ||
+              `No Plano Grátis você tem 2 usos por dia. Assine o SpotQR PRO por ${proPriceLabel} para usar ilimitadamente todos os dias!`
+          );
+          setIsLockModalOpen(true);
+        }}
+        onSegmentSaved={(seg) => {
+          setCurrentUser((prev: any) =>
+            prev ? { ...prev, businessSegment: seg } : prev
+          );
+        }}
       />
     </div>
   );

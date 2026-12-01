@@ -1,3 +1,5 @@
+import type { BusinessSegmentId } from './business-segments';
+
 export type QRType =
   | 'url'
   | 'whatsapp'
@@ -363,6 +365,7 @@ export interface ClientUser {
   pixKey?: string;
   pixType?: PixKeyType;
   pixUpdatedAt?: string;
+  businessSegment?: BusinessSegmentId;
 }
 
 export interface ReferralConversion {
@@ -554,6 +557,123 @@ export interface PaymentRecord {
   approvedAt?: string;
   affiliateCode?: string;
   affiliateCommission?: number;
+}
+
+export type LinktreeThemePresetId =
+  | 'emerald_pro'
+  | 'midnight_neon'
+  | 'sunset_coral'
+  | 'luxury_gold'
+  | 'clean_light'
+  | 'pastel_rose';
+
+export type LinktreeButtonShape =
+  | 'pill'
+  | 'rounded'
+  | 'square'
+  | 'retro_3d'
+  | 'glass'
+  | 'outline';
+
+export type LinktreeAvatarShape = 'circle' | 'rounded_square' | 'ring_glow';
+
+export type LinktreeAnimationStyle =
+  | 'cascade'
+  | 'shimmer'
+  | 'pulse_glow'
+  | 'float'
+  | 'bounce_hover'
+  | 'none';
+
+export type LinktreeBackgroundStyle = 'aurora' | 'particles' | 'gradient' | 'grid';
+
+export type LinktreeSocialDockStyle = 'brand_colors' | 'pill_labels' | 'mono_glass';
+
+export type LinktreeSocialNetwork =
+  | 'instagram'
+  | 'whatsapp'
+  | 'tiktok'
+  | 'youtube'
+  | 'facebook'
+  | 'threads'
+  | 'x'
+  | 'telegram'
+  | 'linkedin'
+  | 'pinterest'
+  | 'ifood'
+  | 'shopee'
+  | 'mercadolivre'
+  | 'spotify'
+  | 'maps'
+  | 'email'
+  | 'website';
+
+export interface LinktreeCustomLink {
+  id: string;
+  title: string;
+  subtitle?: string;
+  url: string;
+  icon?: string;
+  badge?: string;
+  highlight?: boolean;
+  isActive?: boolean;
+  clicks?: number;
+}
+
+export interface LinktreeSocialLink {
+  id: string;
+  network: LinktreeSocialNetwork;
+  url: string;
+  label?: string;
+}
+
+export interface LinktreeConfig {
+  slug: string;
+  storeSlug: string;
+  storeMode: 'menu' | 'catalog';
+  displayName: string;
+  bio: string;
+  avatarUrl?: string;
+  avatarShape: LinktreeAvatarShape;
+  themePreset: LinktreeThemePresetId;
+  accentColor: string;
+  buttonShape: LinktreeButtonShape;
+  animationStyle: LinktreeAnimationStyle;
+  backgroundStyle: LinktreeBackgroundStyle;
+  socialPosition: 'top' | 'bottom';
+  socialDockStyle: LinktreeSocialDockStyle;
+  showVerifiedBadge?: boolean;
+  primaryCatalogTitle: string;
+  primaryCatalogSubtitle?: string;
+  primaryCatalogBadge?: string;
+  primaryCatalogIcon?: string;
+  primaryCatalogClicks?: number;
+  customLinks: LinktreeCustomLink[];
+  socialLinks: LinktreeSocialLink[];
+  viewsCount?: number;
+  ownerId?: string;
+  ownerEmail?: string;
+  updatedAt: string;
+}
+
+export interface PricingCalculationHistoryItem {
+  id: string;
+  segmentId: BusinessSegmentId;
+  productName: string;
+  suggestedPrice: number;
+  unitTotalDirectCost: number;
+  netProfitPerUnit: number;
+  realProfitMarginPercent: number;
+  totalLaborHours: number;
+  calculatedAt: string;
+}
+
+export interface CalculatorDailyUsageRecord {
+  userKey: string;
+  dateKey: string;
+  count: number;
+  updatedAt: string;
+  history?: PricingCalculationHistoryItem[];
 }
 
 

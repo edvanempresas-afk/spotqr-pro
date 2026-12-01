@@ -113,6 +113,24 @@ export const FEATURES_MATRIX: FeatureRule[] = [
     freeLimitText: 'Endereço Aleatório Automático',
     proLimitText: 'Liberado + 3 Sugestões',
   },
+  {
+    id: 'linktree_pro',
+    name: 'Criador de Linktree Dinâmico (Bio /bio/sua-loja)',
+    description: 'Monte sua página de links com formas, animações e ícones de redes sociais — com seu Catálogo sempre fixado como Link #1.',
+    freeAccess: false,
+    proAccess: true,
+    freeLimitText: 'Exclusivo PRO 🔒',
+    proLimitText: 'Liberado + Animações & QR',
+  },
+  {
+    id: 'pricing_calculator',
+    name: 'Calculadora Inteligente de Precificação & Lucro',
+    description: 'Calcule o preço ideal por segmento (Artesanato, 3D, Marmitas, Roupas, Lojas), horas trabalhadas, taxas e margem real.',
+    freeAccess: true,
+    proAccess: true,
+    freeLimitText: 'Até 2 cálculos por dia',
+    proLimitText: 'Uso Ilimitado + Histórico',
+  },
 ];
 
 export function canUseCenterLogo(isPro: boolean): boolean {
