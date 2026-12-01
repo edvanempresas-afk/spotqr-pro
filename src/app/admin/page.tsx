@@ -123,6 +123,7 @@ export default function DeveloperAdminDashboard() {
   // Main Navigation Tab for Mobile App & Desktop
   const [activeAppSection, setActiveAppSection] = useState<
     | 'overview'
+    | 'portfolio'
     | 'stores'
     | 'vouchers'
     | 'security'
@@ -989,7 +990,7 @@ export default function DeveloperAdminDashboard() {
           </div>
 
           {/* APP NAVIGATION TABS (Desktop Pills + Mobile Bottom Bar) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 p-1.5 bg-[#101726] border border-slate-800 rounded-2xl mb-6">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2 p-1.5 bg-[#101726] border border-slate-800 rounded-2xl mb-6">
             <button
               type="button"
               onClick={() => setActiveAppSection('overview')}
@@ -1001,6 +1002,19 @@ export default function DeveloperAdminDashboard() {
             >
               <TrendingUp className="w-4 h-4 shrink-0" />
               <span>📊 Resumo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveAppSection('portfolio')}
+              className={`flex items-center justify-center gap-1.5 py-3 px-2.5 rounded-xl text-xs font-extrabold transition whitespace-nowrap ${
+                activeAppSection === 'portfolio'
+                  ? 'bg-cyan-400 text-slate-950 shadow-glow'
+                  : 'text-cyan-300 hover:text-white'
+              }`}
+            >
+              <LayoutTemplate className="w-4 h-4 shrink-0" />
+              <span>🌐 Linktree Dev</span>
             </button>
 
             <button
@@ -1530,7 +1544,8 @@ export default function DeveloperAdminDashboard() {
           )}
 
           {/* SECTION: DEVELOPER PERSONAL PORTFOLIO LINKTREE */}
-          {activeAppSection === 'overview' && (
+          {(activeAppSection === 'overview' ||
+            activeAppSection === 'portfolio') && (
             <div className="mb-8 p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-[#0e1a2f] via-[#101726] to-[#0d1f23] border-2 border-cyan-500/35 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500 to-emerald-400 text-slate-950 flex items-center justify-center shrink-0 shadow-glow">
@@ -2266,11 +2281,11 @@ export default function DeveloperAdminDashboard() {
           )}
 
           {/* FIXED BOTTOM NAVIGATION BAR FOR SMARTPHONES (Native Mobile App Feel) */}
-          <div className="fixed bottom-0 left-0 right-0 z-40 sm:hidden bg-[#0b0f17]/95 backdrop-blur-lg border-t border-slate-800 px-1 py-2 grid grid-cols-8 gap-0.5">
+          <div className="fixed bottom-0 left-0 right-0 z-40 sm:hidden bg-[#0b0f17]/95 backdrop-blur-lg border-t border-slate-800 px-1.5 py-2 flex items-center gap-0.5 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveAppSection('overview')}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
+              className={`min-w-[54px] flex-1 shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
                 activeAppSection === 'overview'
                   ? 'text-emerald-400 bg-emerald-500/10'
                   : 'text-slate-400'
@@ -2282,8 +2297,21 @@ export default function DeveloperAdminDashboard() {
 
             <button
               type="button"
+              onClick={() => setActiveAppSection('portfolio')}
+              className={`min-w-[54px] flex-1 shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
+                activeAppSection === 'portfolio'
+                  ? 'text-cyan-400 bg-cyan-500/10'
+                  : 'text-cyan-300/80'
+              }`}
+            >
+              <LayoutTemplate className="w-4 h-4 mb-0.5" />
+              <span>Linktree</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveAppSection('stores')}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
+              className={`min-w-[54px] shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
                 activeAppSection === 'stores'
                   ? 'text-emerald-400 bg-emerald-500/10'
                   : 'text-slate-400'
@@ -2296,7 +2324,7 @@ export default function DeveloperAdminDashboard() {
             <button
               type="button"
               onClick={() => setActiveAppSection('vouchers')}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
+              className={`min-w-[54px] shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
                 activeAppSection === 'vouchers'
                   ? 'text-emerald-400 bg-emerald-500/10'
                   : 'text-slate-400'
@@ -2309,7 +2337,7 @@ export default function DeveloperAdminDashboard() {
             <button
               type="button"
               onClick={() => setActiveAppSection('security')}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
+              className={`min-w-[54px] shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
                 activeAppSection === 'security'
                   ? 'text-emerald-400 bg-emerald-500/10'
                   : 'text-slate-400'
@@ -2322,7 +2350,7 @@ export default function DeveloperAdminDashboard() {
             <button
               type="button"
               onClick={() => setActiveAppSection('affiliates')}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
+              className={`min-w-[54px] shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
                 activeAppSection === 'affiliates'
                   ? 'text-amber-400 bg-amber-500/10'
                   : 'text-slate-400'
@@ -2335,7 +2363,7 @@ export default function DeveloperAdminDashboard() {
             <button
               type="button"
               onClick={() => setActiveAppSection('subscriptions')}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
+              className={`min-w-[54px] shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold ${
                 activeAppSection === 'subscriptions'
                   ? 'text-emerald-400 bg-emerald-500/10'
                   : 'text-slate-400'
@@ -2348,7 +2376,7 @@ export default function DeveloperAdminDashboard() {
             <button
               type="button"
               onClick={() => setActiveAppSection('proposals')}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold relative ${
+              className={`min-w-[54px] shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold relative ${
                 activeAppSection === 'proposals'
                   ? 'text-emerald-400 bg-emerald-500/10'
                   : 'text-slate-400'
@@ -2367,7 +2395,7 @@ export default function DeveloperAdminDashboard() {
                 setActiveAppSection('notifications');
                 handleMarkAllRead();
               }}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold relative ${
+              className={`min-w-[54px] shrink-0 flex flex-col items-center justify-center py-1.5 rounded-xl text-[9px] font-bold relative ${
                 activeAppSection === 'notifications'
                   ? 'text-emerald-400 bg-emerald-500/10'
                   : 'text-slate-400'
