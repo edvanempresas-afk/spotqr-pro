@@ -1,0 +1,406 @@
+/* Estilos PRO para Destaques Promocionais, Bordas Sazonais e Splash de Preço */
+
+@keyframes promoNeonPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(16, 185, 129, 0.75),
+      0 0 14px rgba(16, 185, 129, 0.38),
+      0 0 28px rgba(6, 182, 212, 0.22);
+    border-color: rgba(52, 211, 153, 0.9);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(34, 211, 238, 0.9),
+      0 0 20px rgba(34, 211, 238, 0.55),
+      0 0 36px rgba(168, 85, 247, 0.32);
+    border-color: rgba(34, 211, 238, 0.95);
+  }
+}
+
+@keyframes natalPineGlow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1.5px rgba(22, 163, 74, 0.85),
+      0 0 16px rgba(239, 68, 68, 0.28),
+      0 0 28px rgba(250, 204, 21, 0.16);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1.5px rgba(220, 38, 38, 0.85),
+      0 0 18px rgba(34, 197, 94, 0.34),
+      0 0 30px rgba(250, 204, 21, 0.22);
+  }
+}
+
+@keyframes natalLedPhaseA {
+  0%, 49% {
+    opacity: 1;
+    filter: brightness(1.25);
+    transform: scale(1.12);
+  }
+  50%, 100% {
+    opacity: 0.32;
+    filter: brightness(0.6);
+    transform: scale(0.88);
+  }
+}
+
+@keyframes natalLedPhaseB {
+  0%, 49% {
+    opacity: 0.32;
+    filter: brightness(0.6);
+    transform: scale(0.88);
+  }
+  50%, 100% {
+    opacity: 1;
+    filter: brightness(1.25);
+    transform: scale(1.12);
+  }
+}
+
+@keyframes natalSway {
+  0%, 100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes promoFlashGold {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(245, 158, 11, 0.75),
+      0 0 16px rgba(245, 158, 11, 0.32);
+    border-color: rgba(251, 191, 36, 0.92);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(251, 191, 36, 0.95),
+      0 0 24px rgba(245, 158, 11, 0.52);
+    border-color: rgba(253, 224, 71, 0.98);
+  }
+}
+
+@keyframes splashPricePop {
+  0%, 100% {
+    transform: rotate(6deg) scale(1);
+  }
+  50% {
+    transform: rotate(4deg) scale(1.06);
+  }
+}
+
+.promo-card-neon {
+  position: relative;
+  border-width: 2px !important;
+  animation: promoNeonPulse 2.2s ease-in-out infinite;
+}
+
+.promo-card-christmas {
+  position: relative;
+  border-width: 2px !important;
+  border-color: rgba(21, 128, 61, 0.9) !important;
+  animation: natalPineGlow 1.6s steps(2, end) infinite;
+}
+
+.natal-led-odd {
+  animation: natalLedPhaseA 1.1s steps(2, end) infinite;
+}
+
+.natal-led-even {
+  animation: natalLedPhaseB 1.1s steps(2, end) infinite;
+}
+
+.natal-ornament-sway {
+  transform-origin: top center;
+  animation: natalSway 2.6s ease-in-out infinite;
+}
+
+.promo-card-flash-gold {
+  position: relative;
+  border-width: 2px !important;
+  animation: promoFlashGold 2.4s ease-in-out infinite;
+}
+
+.price-gondola-splash-star {
+  animation: splashPricePop 2.1s ease-in-out infinite;
+}
+
+@keyframes natalSnowFall {
+  0% {
+    transform: translate3d(0, -14px, 0) scale(0.85);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.92;
+  }
+  50% {
+    transform: translate3d(10px, 95px, 0) scale(1);
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-8px, 210px, 0) scale(0.9);
+    opacity: 0;
+  }
+}
+
+@keyframes natalStarTwinkle {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.58;
+    transform: scale(0.88);
+  }
+}
+
+@keyframes natalAuroraWave {
+  0%, 100% {
+    transform: translate3d(-12px, 0, 0) scaleY(1);
+    opacity: 0.58;
+  }
+  50% {
+    transform: translate3d(14px, -4px, 0) scaleY(1.08);
+    opacity: 0.82;
+  }
+}
+
+@keyframes natalShootingStar {
+  0%, 72% {
+    transform: translate3d(-90px, -28px, 0) scale(0.6);
+    opacity: 0;
+  }
+  76% {
+    opacity: 1;
+  }
+  86% {
+    transform: translate3d(130px, 42px, 0) scale(1);
+    opacity: 0.9;
+  }
+  92%, 100% {
+    transform: translate3d(180px, 58px, 0) scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes santaFlightBob {
+  0%, 100% {
+    transform: translate3d(-6px, 5px, 0) rotate(1.4deg);
+  }
+  50% {
+    transform: translate3d(8px, -9px, 0) rotate(-1.8deg);
+  }
+}
+
+@keyframes natalMagicTrailFlow {
+  0% {
+    stroke-dashoffset: 160;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes natalGallopFore {
+  0%, 100% {
+    transform: rotate(-16deg);
+  }
+  50% {
+    transform: rotate(22deg);
+  }
+}
+
+@keyframes natalGallopHind {
+  0%, 100% {
+    transform: rotate(18deg);
+  }
+  50% {
+    transform: rotate(-20deg);
+  }
+}
+
+@keyframes natalHearthBreath {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes natalIncenseFloat {
+  0% {
+    transform: translate3d(0, 2px, 0) scale(0.9);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate3d(3px, -6px, 0) scale(1.06);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(-2px, -13px, 0) scale(1.12);
+    opacity: 0;
+  }
+}
+
+@keyframes natalRudolphBeacon {
+  0%, 100% {
+    opacity: 0.48;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes natalSantaWave {
+  0%, 100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+}
+
+@keyframes natalReindeerBob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -1.8px, 0) rotate(3deg);
+  }
+}
+
+@keyframes natalBaubleSwing {
+  0%, 100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes natalMagiStride {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-0.4deg);
+  }
+  50% {
+    transform: translate3d(1.5px, -2px, 0) rotate(0.5deg);
+  }
+}
+
+.natal-snow-flake {
+  animation-name: natalSnowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.natal-star-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: natalStarTwinkle 2.6s ease-in-out infinite;
+}
+
+.natal-aurora-wave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: natalAuroraWave 9s ease-in-out infinite;
+}
+
+.natal-shooting-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: natalShootingStar 11s ease-out infinite;
+}
+
+.natal-santa-flight {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: santaFlightBob 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.natal-magic-trail {
+  animation: natalMagicTrailFlow 2.6s linear infinite;
+}
+
+.natal-gallop-fore {
+  transform-box: fill-box;
+  transform-origin: top left;
+  animation: natalGallopFore 0.85s ease-in-out infinite;
+}
+
+.natal-gallop-hind {
+  transform-box: fill-box;
+  transform-origin: top right;
+  animation: natalGallopHind 0.85s ease-in-out infinite;
+}
+
+.natal-hearth-breath {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: natalHearthBreath 3.6s ease-in-out infinite;
+}
+
+.natal-incense-float {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: natalIncenseFloat 3.4s ease-out infinite;
+}
+
+.natal-rudolph-beacon {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: natalRudolphBeacon 1.6s ease-in-out infinite;
+}
+
+.natal-santa-wave {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: natalSantaWave 1.4s ease-in-out infinite;
+}
+
+.natal-reindeer-bob {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: natalReindeerBob 0.85s ease-in-out infinite;
+}
+
+.natal-bauble-swing {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: natalBaubleSwing 2.8s ease-in-out infinite;
+}
+
+.natal-magi-stride {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: natalMagiStride 3.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .natal-snow-flake,
+  .natal-aurora-wave,
+  .natal-shooting-star,
+  .natal-santa-flight,
+  .natal-magic-trail,
+  .natal-gallop-fore,
+  .natal-gallop-hind,
+  .natal-incense-float,
+  .natal-ornament-sway,
+  .natal-santa-wave,
+  .natal-reindeer-bob,
+  .natal-bauble-swing,
+  .natal-magi-stride {
+    animation: none !important;
+  }
+}
