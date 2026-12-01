@@ -604,6 +604,7 @@ export type LinktreeSocialNetwork =
   | 'shopee'
   | 'mercadolivre'
   | 'spotify'
+  | 'github'
   | 'maps'
   | 'email'
   | 'website';
@@ -631,6 +632,8 @@ export interface LinktreeConfig {
   slug: string;
   storeSlug: string;
   storeMode: 'menu' | 'catalog';
+  linktreeMode?: 'store_catalog' | 'portfolio';
+  lockFirstCatalogLink?: boolean;
   displayName: string;
   bio: string;
   avatarUrl?: string;

@@ -178,6 +178,18 @@ export function SocialBrandIcon({
           />
         </svg>
       );
+    case 'github':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <circle cx="12" cy="12" r="10.5" fill="#18181B" />
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M12 5.4a6.75 6.75 0 00-2.13 13.15c.34.06.46-.15.46-.33v-1.15c-1.88.41-2.28-.91-2.28-.91-.31-.78-.75-.99-.75-.99-.62-.42.05-.41.05-.41.68.05 1.04.7 1.04.7.6 1.04 1.59.74 1.98.57.06-.44.24-.74.43-.91-1.5-.17-3.08-.75-3.08-3.35 0-.74.26-1.34.7-1.82-.07-.17-.3-.86.07-1.8 0 0 .57-.18 1.86.7a6.4 6.4 0 013.38 0c1.29-.88 1.86-.7 1.86-.7.37.94.14 1.63.07 1.8.43.48.7 1.08.7 1.82 0 2.6-1.59 3.18-3.1 3.34.25.21.46.63.46 1.27v1.89c0 .18.12.4.47.33A6.75 6.75 0 0012 5.4z"
+            fill="white"
+          />
+        </svg>
+      );
     case 'maps':
       return (
         <span className={`inline-flex items-center justify-center rounded-lg bg-emerald-500 text-white p-1 ${className}`}>

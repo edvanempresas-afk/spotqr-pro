@@ -316,6 +316,12 @@ export default function LinktreeBuilderModal({
     (sum, l) => sum + (l.clicks || 0),
     0
   );
+  const isPortfolioMode = Boolean(
+    config?.linktreeMode === 'portfolio' || config?.lockFirstCatalogLink === false
+  );
+  const iconPalette = isPortfolioMode
+    ? ['🌐', '💻', '🚀', '🤖', '🛒', '📱', '🎨', '💼', '⚡', '💬']
+    : QUICK_LINK_ICONS;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4 animate-fade-in">
@@ -331,10 +337,14 @@ export default function LinktreeBuilderModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-black tracking-tight">
-                  Criador de Linktree Dinâmico PRO
+                  {isPortfolioMode
+                    ? 'Meu Linktree de Portfólio & Sites'
+                    : 'Criador de Linktree Dinâmico PRO'}
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
-                  Bio Oficial da Loja
+                  {isPortfolioMode
+                    ? 'Links 100% Livres • Portfólio Dev'
+                    : 'Bio Oficial da Loja'}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 flex-wrap">
@@ -427,15 +437,20 @@ export default function LinktreeBuilderModal({
                 <Eye className="w-3.5 h-3.5 text-sky-400" />
                 <strong>{config.viewsCount || 0}</strong> acessos na Bio
               </span>
-              <span className="text-slate-600">•</span>
-              <span className="inline-flex items-center gap-1 text-emerald-300">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                <strong>{config.primaryCatalogClicks || 0}</strong> cliques no Catálogo #1
-              </span>
+              {!isPortfolioMode && (
+                <>
+                  <span className="text-slate-600">•</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                    <strong>{config.primaryCatalogClicks || 0}</strong> cliques no Catálogo #1
+                  </span>
+                </>
+              )}
               <span className="text-slate-600">•</span>
               <span className="inline-flex items-center gap-1 text-amber-300">
                 <Link2 className="w-3.5 h-3.5 text-amber-400" />
-                <strong>{totalExtraClicks}</strong> cliques nos links extras
+                <strong>{totalExtraClicks}</strong>{' '}
+                {isPortfolioMode ? 'cliques nos links do portfólio' : 'cliques nos links extras'}
               </span>
             </div>
 
@@ -499,7 +514,7 @@ export default function LinktreeBuilderModal({
                   }`}
                 >
                   <Link2 className="w-3.5 h-3.5" />
-                  <span>Links &amp; Catálogo</span>
+                  <span>{isPortfolioMode ? 'Portfólio & Links' : 'Links & Catálogo'}</span>
                 </button>
                 <button
                   type="button"
@@ -531,153 +546,229 @@ export default function LinktreeBuilderModal({
               <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
                 {activeTab === 'links' && (
                   <>
-                    {/* FIXED LINK #1: CATALOG / MENU */}
-                    <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/60 to-slate-900 border-2 border-emerald-500/50 space-y-3 shadow-lg">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] uppercase">
-                            LINK #1 FIXO
-                          </span>
-                          <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
-                            <Lock className="w-3 h-3" /> Sempre no topo apontando para sua vitrine
+                    {/* FIXED LINK #1 FOR STORES, OR UNLOCKED PORTFOLIO MODE FOR DEVELOPER */}
+                    {isPortfolioMode ? (
+                      <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-950/60 to-slate-900 border border-sky-500/40 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full bg-sky-400 text-slate-950 font-black text-[10px] uppercase">
+                              MODO PORTFÓLIO LIVRE
+                            </span>
+                            <span className="text-xs font-bold text-sky-200">
+                              Sem link travado — adicione os sites do seu portfólio!
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-1">
+                            Todos os botões abaixo são editáveis, reordenáveis e podem ser destacados com brilho/pulso.
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/60 to-slate-900 border-2 border-emerald-500/50 space-y-3 shadow-lg">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] uppercase">
+                              LINK #1 FIXO
+                            </span>
+                            <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
+                              <Lock className="w-3 h-3" /> Sempre no topo apontando para sua vitrine
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-lg">
+                            {primaryCatalogUrl}
                           </span>
                         </div>
-                        <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-lg">
-                          {primaryCatalogUrl}
-                        </span>
-                      </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                        <div className="sm:col-span-2">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-                            Ícone
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={4}
-                            value={config.primaryCatalogIcon || ''}
-                            onChange={(e) =>
-                              setConfig({
-                                ...config,
-                                primaryCatalogIcon: e.target.value,
-                              })
-                            }
-                            placeholder="🛍️"
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm"
-                          />
-                        </div>
-                        <div className="sm:col-span-6">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-                            Título do Botão Principal *
-                          </label>
-                          <input
-                            type="text"
-                            value={config.primaryCatalogTitle}
-                            onChange={(e) =>
-                              setConfig({
-                                ...config,
-                                primaryCatalogTitle: e.target.value,
-                              })
-                            }
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white"
-                          />
-                        </div>
-                        <div className="sm:col-span-4">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-                            Etiqueta (Badge)
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={16}
-                            value={config.primaryCatalogBadge || ''}
-                            onChange={(e) =>
-                              setConfig({
-                                ...config,
-                                primaryCatalogBadge: e.target.value,
-                              })
-                            }
-                            placeholder="EX: PRINCIPAL"
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-emerald-300"
-                          />
-                        </div>
-                        <div className="sm:col-span-12">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-                            Subtítulo (Opcional)
-                          </label>
-                          <input
-                            type="text"
-                            value={config.primaryCatalogSubtitle || ''}
-                            onChange={(e) =>
-                              setConfig({
-                                ...config,
-                                primaryCatalogSubtitle: e.target.value,
-                              })
-                            }
-                            placeholder="Ex: Peça pelo WhatsApp ou pague no PIX em segundos"
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200"
-                          />
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                          <div className="sm:col-span-2">
+                            <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                              Ícone
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={4}
+                              value={config.primaryCatalogIcon || ''}
+                              onChange={(e) =>
+                                setConfig({
+                                  ...config,
+                                  primaryCatalogIcon: e.target.value,
+                                })
+                              }
+                              placeholder="🛍️"
+                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-center text-sm"
+                            />
+                          </div>
+                          <div className="sm:col-span-6">
+                            <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                              Título do Botão Principal *
+                            </label>
+                            <input
+                              type="text"
+                              value={config.primaryCatalogTitle}
+                              onChange={(e) =>
+                                setConfig({
+                                  ...config,
+                                  primaryCatalogTitle: e.target.value,
+                                })
+                              }
+                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white"
+                            />
+                          </div>
+                          <div className="sm:col-span-4">
+                            <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                              Etiqueta (Badge)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={16}
+                              value={config.primaryCatalogBadge || ''}
+                              onChange={(e) =>
+                                setConfig({
+                                  ...config,
+                                  primaryCatalogBadge: e.target.value,
+                                })
+                              }
+                              placeholder="EX: PRINCIPAL"
+                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-emerald-300"
+                            />
+                          </div>
+                          <div className="sm:col-span-12">
+                            <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                              Subtítulo (Opcional)
+                            </label>
+                            <input
+                              type="text"
+                              value={config.primaryCatalogSubtitle || ''}
+                              onChange={(e) =>
+                                setConfig({
+                                  ...config,
+                                  primaryCatalogSubtitle: e.target.value,
+                                })
+                              }
+                              placeholder="Ex: Peça pelo WhatsApp ou pague no PIX em segundos"
+                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200"
+                            />
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    )}
 
                     {/* Quick Add Presets */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                          Links Adicionais ({config.customLinks.length})
+                          {isPortfolioMode
+                            ? `Sites & Projetos no Portfólio (${config.customLinks.length})`
+                            : `Links Adicionais (${config.customLinks.length})`}
                         </h3>
                         <button
                           type="button"
-                          onClick={() => addCustomLink()}
+                          onClick={() =>
+                            addCustomLink(
+                              isPortfolioMode
+                                ? {
+                                    title: 'Novo Projeto / Site Publicado',
+                                    subtitle: 'Descrição curta do site ou sistema entregue',
+                                    icon: '🌐',
+                                    badge: 'SITE',
+                                  }
+                                : undefined
+                            )
+                          }
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] transition"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Novo Link</span>
+                          <span>{isPortfolioMode ? 'Adicionar Site / Link' : 'Novo Link'}</span>
                         </button>
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
-                        {[
-                          {
-                            label: '+ Atendimento WhatsApp',
-                            preset: {
-                              title: 'Falar no WhatsApp Agora',
-                              subtitle: 'Orçamentos e encomendas personalizadas',
-                              icon: '💬',
-                              badge: 'ONLINE',
-                              url: 'https://wa.me/5511999998888',
-                            },
-                          },
-                          {
-                            label: '+ Ofertas & Promoções',
-                            preset: {
-                              title: 'Ofertas Especiais da Semana',
-                              subtitle: 'Aproveite descontos exclusivos por tempo limitado',
-                              icon: '🔥',
-                              badge: 'OFERTA',
-                              highlight: true,
-                              url: primaryCatalogUrl,
-                            },
-                          },
-                          {
-                            label: '+ Localização Maps',
-                            preset: {
-                              title: 'Como Chegar na Nossa Loja',
-                              subtitle: 'Abrir rota direta no Google Maps',
-                              icon: '📍',
-                              url: 'https://maps.google.com',
-                            },
-                          },
-                          {
-                            label: '+ Vídeo / Bastidores',
-                            preset: {
-                              title: 'Veja Como Produzimos',
-                              subtitle: 'Assista ao vídeo no YouTube / Reels',
-                              icon: '🎥',
-                              url: 'https://youtube.com',
-                            },
-                          },
-                        ].map((q) => (
+                        {(isPortfolioMode
+                          ? [
+                              {
+                                label: '+ Site / Landing Page',
+                                preset: {
+                                  title: 'Site Institucional / Landing Page',
+                                  subtitle: 'Site rápido em Next.js com foco em conversão',
+                                  icon: '🌐',
+                                  badge: 'SITE',
+                                  url: 'https://',
+                                },
+                              },
+                              {
+                                label: '+ Sistema Web / SaaS',
+                                preset: {
+                                  title: 'Sistema Web / Agendamento / Delivery',
+                                  subtitle: 'Painel completo + pagamentos + automação',
+                                  icon: '🚀',
+                                  badge: 'SAAS',
+                                  highlight: true,
+                                  url: 'https://',
+                                },
+                              },
+                              {
+                                label: '+ Bot de IA WhatsApp',
+                                preset: {
+                                  title: 'IA de Atendimento 24h no WhatsApp',
+                                  subtitle: 'Agente inteligente para responder e vender',
+                                  icon: '🤖',
+                                  badge: 'IA',
+                                  url: 'https://',
+                                },
+                              },
+                              {
+                                label: '+ Orçamento WhatsApp',
+                                preset: {
+                                  title: 'Solicitar Orçamento Agora',
+                                  subtitle: 'Fale comigo direto pelo WhatsApp',
+                                  icon: '💬',
+                                  badge: 'CONTATO',
+                                  url: 'https://wa.me/5511999998888',
+                                },
+                              },
+                            ]
+                          : [
+                              {
+                                label: '+ Atendimento WhatsApp',
+                                preset: {
+                                  title: 'Falar no WhatsApp Agora',
+                                  subtitle: 'Orçamentos e encomendas personalizadas',
+                                  icon: '💬',
+                                  badge: 'ONLINE',
+                                  url: 'https://wa.me/5511999998888',
+                                },
+                              },
+                              {
+                                label: '+ Ofertas & Promoções',
+                                preset: {
+                                  title: 'Ofertas Especiais da Semana',
+                                  subtitle: 'Aproveite descontos exclusivos por tempo limitado',
+                                  icon: '🔥',
+                                  badge: 'OFERTA',
+                                  highlight: true,
+                                  url: primaryCatalogUrl,
+                                },
+                              },
+                              {
+                                label: '+ Localização Maps',
+                                preset: {
+                                  title: 'Como Chegar na Nossa Loja',
+                                  subtitle: 'Abrir rota direta no Google Maps',
+                                  icon: '📍',
+                                  url: 'https://maps.google.com',
+                                },
+                              },
+                              {
+                                label: '+ Vídeo / Bastidores',
+                                preset: {
+                                  title: 'Veja Como Produzimos',
+                                  subtitle: 'Assista ao vídeo no YouTube / Reels',
+                                  icon: '🎥',
+                                  url: 'https://youtube.com',
+                                },
+                              },
+                            ]
+                        ).map((q) => (
                           <button
                             key={q.label}
                             type="button"
@@ -690,11 +781,11 @@ export default function LinktreeBuilderModal({
                       </div>
                     </div>
 
-                    {/* Extra Links List */}
+                    {/* Extra / Portfolio Links List */}
                     <div className="space-y-3">
                       {config.customLinks.length === 0 ? (
                         <div className="p-6 rounded-2xl border border-dashed border-slate-700 text-center text-xs text-slate-400">
-                          Nenhum link extra ainda. Clique em <strong>&quot;+ Novo Link&quot;</strong> ou nos atalhos acima para adicionar!
+                          Nenhum link adicionado ainda. Clique acima para incluir seu primeiro site ou projeto!
                         </div>
                       ) : (
                         config.customLinks.map((lnk, idx) => (
@@ -708,7 +799,8 @@ export default function LinktreeBuilderModal({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[11px] font-bold text-slate-400">
-                                Link #{idx + 2} • {lnk.clicks || 0} cliques
+                                {isPortfolioMode ? `Projeto / Link #${idx + 1}` : `Link #${idx + 2}`} •{' '}
+                                {lnk.clicks || 0} cliques
                               </span>
                               <div className="flex items-center gap-1">
                                 <button
@@ -821,7 +913,7 @@ export default function LinktreeBuilderModal({
 
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                               <div className="flex flex-wrap gap-1">
-                                {QUICK_LINK_ICONS.map((ico) => (
+                                {iconPalette.map((ico) => (
                                   <button
                                     key={ico}
                                     type="button"

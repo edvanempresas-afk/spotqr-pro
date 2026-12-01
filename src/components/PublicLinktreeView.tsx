@@ -55,6 +55,9 @@ export default function PublicLinktreeView({
     config.storeSlug,
     config.storeMode
   );
+  const showPrimaryCatalogLink =
+    config.linktreeMode !== 'portfolio' &&
+    config.lockFirstCatalogLink !== false;
 
   useEffect(() => {
     if (isPreview || !isPro) return;
@@ -479,60 +482,64 @@ export default function PublicLinktreeView({
         {/* Social Dock (Top placement) */}
         {config.socialPosition !== 'bottom' && renderSocialDock()}
 
-        {/* LINKS STACK: Link #1 ALWAYS Primary Catalog / Menu */}
+        {/* LINKS STACK: Link #1 Catalog/Menu (for stores) OR Free Portfolio Links (for Developer) */}
         <div className="w-full space-y-3 mt-4">
-          <a
-            href={isPreview ? undefined : primaryCatalogUrl}
-            onClick={(e) => {
-              if (isPreview) {
-                e.preventDefault();
-                return;
-              }
-              trackClick('primary_click');
-            }}
-            style={{
-              ...getButtonSurfaceStyle(true),
-              animationDelay: '60ms',
-            }}
-            className={`group relative overflow-hidden w-full px-4 py-3.5 flex items-center justify-between gap-3 ${shapeClass} ${getAnimationClasses(
-              true
-            )}`}
-          >
-            {/* Shimmer Sweep Beam */}
-            {config.animationStyle === 'shimmer' && (
-              <span className="lt-shimmer-beam pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
-            )}
+          {showPrimaryCatalogLink && (
+            <a
+              href={isPreview ? undefined : primaryCatalogUrl}
+              onClick={(e) => {
+                if (isPreview) {
+                  e.preventDefault();
+                  return;
+                }
+                trackClick('primary_click');
+              }}
+              style={{
+                ...getButtonSurfaceStyle(true),
+                animationDelay: '60ms',
+              }}
+              className={`group relative overflow-hidden w-full px-4 py-3.5 flex items-center justify-between gap-3 ${shapeClass} ${getAnimationClasses(
+                true
+              )}`}
+            >
+              {/* Shimmer Sweep Beam */}
+              {config.animationStyle === 'shimmer' && (
+                <span className="lt-shimmer-beam pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+              )}
 
-            <div className="flex items-center gap-3 min-w-0 relative z-10">
-              <div className="w-10 h-10 rounded-xl bg-black/15 flex items-center justify-center text-lg shrink-0">
-                {config.primaryCatalogIcon ||
-                  (config.storeMode === 'catalog' ? '🛍️' : '🍔')}
-              </div>
-              <div className="min-w-0 text-left">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-extrabold text-sm leading-tight truncate">
-                    {config.primaryCatalogTitle}
-                  </span>
-                  {config.primaryCatalogBadge && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-black/20 text-current shrink-0">
-                      {config.primaryCatalogBadge}
+              <div className="flex items-center gap-3 min-w-0 relative z-10">
+                <div className="w-10 h-10 rounded-xl bg-black/15 flex items-center justify-center text-lg shrink-0">
+                  {config.primaryCatalogIcon ||
+                    (config.storeMode === 'catalog' ? '🛍️' : '🍔')}
+                </div>
+                <div className="min-w-0 text-left">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-extrabold text-sm leading-tight truncate">
+                      {config.primaryCatalogTitle}
                     </span>
+                    {config.primaryCatalogBadge && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-black/20 text-current shrink-0">
+                        {config.primaryCatalogBadge}
+                      </span>
+                    )}
+                  </div>
+                  {config.primaryCatalogSubtitle && (
+                    <p className="text-[11px] opacity-85 truncate mt-0.5">
+                      {config.primaryCatalogSubtitle}
+                    </p>
                   )}
                 </div>
-                {config.primaryCatalogSubtitle && (
-                  <p className="text-[11px] opacity-85 truncate mt-0.5">
-                    {config.primaryCatalogSubtitle}
-                  </p>
-                )}
               </div>
-            </div>
 
-            <ArrowUpRight className="w-5 h-5 shrink-0 opacity-85 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform relative z-10" />
-          </a>
+              <ArrowUpRight className="w-5 h-5 shrink-0 opacity-85 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform relative z-10" />
+            </a>
+          )}
 
-          {/* Extra Custom Links */}
+          {/* Extra / Portfolio Links */}
           {activeCustomLinks.map((lnk, idx) => {
             const safeUrl = sanitizePublicHref(lnk.url);
+            const isHeroItem =
+              Boolean(lnk.highlight) || (!showPrimaryCatalogLink && idx === 0);
             return (
               <a
                 key={lnk.id}
@@ -548,12 +555,15 @@ export default function PublicLinktreeView({
                 }}
                 style={{
                   ...getButtonSurfaceStyle(false, lnk),
-                  animationDelay: `${130 + idx * 65}ms`,
+                  animationDelay: `${(showPrimaryCatalogLink ? 130 : 60) + idx * 65}ms`,
                 }}
                 className={`group relative overflow-hidden w-full px-4 py-3.5 flex items-center justify-between gap-3 ${shapeClass} ${getAnimationClasses(
-                  Boolean(lnk.highlight)
+                  isHeroItem
                 )}`}
               >
+                {config.animationStyle === 'shimmer' && isHeroItem && (
+                  <span className="lt-shimmer-beam pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+                )}
                 <div className="flex items-center gap-3 min-w-0 relative z-10">
                   <div
                     style={{

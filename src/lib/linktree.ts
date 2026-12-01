@@ -174,6 +174,7 @@ export const SOCIAL_NETWORKS_CATALOG: SocialNetworkMeta[] = [
   { id: 'shopee', label: 'Shopee', placeholder: 'https://shopee.com.br/sualoja', brandColor: '#EE4D2D' },
   { id: 'mercadolivre', label: 'Mercado Livre', placeholder: 'https://mercadolivre.com.br/...', brandColor: '#FFE600' },
   { id: 'spotify', label: 'Spotify', placeholder: 'https://open.spotify.com/...', brandColor: '#1DB954' },
+  { id: 'github', label: 'GitHub', placeholder: 'https://github.com/seu-usuario', brandColor: '#18181B' },
   { id: 'maps', label: 'Google Maps', placeholder: 'https://maps.google.com/?q=...', brandColor: '#34A853' },
   { id: 'email', label: 'E-mail', placeholder: 'mailto:contato@sualoja.com.br', brandColor: '#38bdf8' },
   { id: 'website', label: 'Outro Site', placeholder: 'https://seusite.com.br', brandColor: '#10b981' },
@@ -185,6 +186,7 @@ export function getLinktreeThemePreset(id?: string): LinktreeThemePreset {
 
 export function detectSocialNetworkFromUrl(rawUrl: string): LinktreeSocialNetwork {
   const lower = String(rawUrl || '').toLowerCase();
+  if (lower.includes('github.com')) return 'github';
   if (lower.includes('instagram.com') || lower.includes('instagr.am')) return 'instagram';
   if (lower.includes('wa.me') || lower.includes('whatsapp.com')) return 'whatsapp';
   if (lower.includes('tiktok.com')) return 'tiktok';
@@ -239,11 +241,105 @@ export function sanitizePublicHref(rawUrl: string, network?: LinktreeSocialNetwo
   return `https://${trimmed}`;
 }
 
+export const DEVELOPER_PORTFOLIO_SLUG = 'portfolio';
+export const DEVELOPER_PORTFOLIO_ALIASES = ['portfolio', 'edvan-dev'];
+
+export function isDeveloperPortfolioSlug(slug?: string | null): boolean {
+  const clean = String(slug || '').trim().toLowerCase();
+  return DEVELOPER_PORTFOLIO_ALIASES.includes(clean);
+}
+
 export function buildCatalogPrimaryHref(
   storeSlug: string,
   storeMode: 'menu' | 'catalog'
 ): string {
   return `/${storeMode === 'catalog' ? 'catalogo' : 'cardapio'}/${storeSlug}`;
+}
+
+export function createDefaultPortfolioLinktreeConfig(params?: {
+  developerName?: string;
+  agencyHeadline?: string;
+  developerWhatsapp?: string;
+  developerEmail?: string;
+}): LinktreeConfig {
+  const cleanWa = String(params?.developerWhatsapp || '').replace(/\D/g, '');
+  const waHref =
+    cleanWa.length >= 8
+      ? `https://wa.me/${cleanWa.startsWith('55') ? cleanWa : `55${cleanWa}`}`
+      : 'https://wa.me/5511999998888';
+
+  const socials: LinktreeConfig['socialLinks'] = [
+    { id: 'soc-wa', network: 'whatsapp', url: waHref, label: 'WhatsApp' },
+  ];
+  if (params?.developerEmail) {
+    socials.push({
+      id: 'soc-email',
+      network: 'email',
+      url: `mailto:${params.developerEmail}`,
+      label: 'E-mail',
+    });
+  }
+
+  return {
+    slug: DEVELOPER_PORTFOLIO_SLUG,
+    storeSlug: DEVELOPER_PORTFOLIO_SLUG,
+    storeMode: 'catalog',
+    linktreeMode: 'portfolio',
+    lockFirstCatalogLink: false,
+    displayName: params?.developerName || 'Desenvolvedor Full-Stack & IA',
+    bio:
+      (params?.agencyHeadline || '').trim() ||
+      'Sites de Alta Conversão, Sistemas Web SaaS, IAs de Atendimento 24h & Soluções Sob Medida.',
+    avatarUrl: '',
+    avatarShape: 'ring_glow',
+    themePreset: 'midnight_neon',
+    accentColor: '#22d3ee',
+    buttonShape: 'glass',
+    animationStyle: 'shimmer',
+    backgroundStyle: 'aurora',
+    socialPosition: 'top',
+    socialDockStyle: 'brand_colors',
+    showVerifiedBadge: true,
+    primaryCatalogTitle: 'Portfólio',
+    customLinks: [
+      {
+        id: 'port-1',
+        title: 'SpotQR Pro — Plataforma SaaS & Catálogos Digitais',
+        subtitle: 'Projeto próprio em produção • Next.js + Mercado Pago PIX',
+        url: 'https://www.spotqr.com.br',
+        icon: '🚀',
+        badge: 'DESTAQUE',
+        highlight: true,
+        isActive: true,
+        clicks: 0,
+      },
+      {
+        id: 'port-2',
+        title: 'Portfólio de Sites & Landing Pages',
+        subtitle: 'Conheça outros sites e projetos desenvolvidos sob medida',
+        url: 'https://www.spotqr.com.br/#desenvolvedor',
+        icon: '🌐',
+        badge: 'PORTFÓLIO',
+        highlight: false,
+        isActive: true,
+        clicks: 0,
+      },
+      {
+        id: 'port-3',
+        title: 'Solicitar Orçamento de Site ou Sistema no WhatsApp',
+        subtitle: 'Atendimento direto para empresas, clínicas, salões e comércios',
+        url: waHref,
+        icon: '💬',
+        badge: 'ORÇAMENTO',
+        highlight: false,
+        isActive: true,
+        clicks: 0,
+      },
+    ],
+    socialLinks: socials,
+    viewsCount: 0,
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 export function createDefaultLinktreeConfig(params: {

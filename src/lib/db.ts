@@ -39,8 +39,11 @@ import {
   getTodayBrtDateKey,
 } from './pricing-calculator';
 import {
+  DEVELOPER_PORTFOLIO_SLUG,
   createDefaultLinktreeConfig,
+  createDefaultPortfolioLinktreeConfig,
   detectSocialNetworkFromUrl,
+  isDeveloperPortfolioSlug,
   sanitizePublicHref,
 } from './linktree';
 import { calculateCustomizedUnitPrice } from './flavors';
@@ -4329,6 +4332,43 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
 } | null> {
   await syncDbFromCloud();
   const db = ensureDb();
+
+  if (isDeveloperPortfolioSlug(rawSlug)) {
+    db.linktrees = db.linktrees || {};
+    await syncLinktreeFromCloud(DEVELOPER_PORTFOLIO_SLUG);
+    const existing = db.linktrees[DEVELOPER_PORTFOLIO_SLUG];
+    const defaults = createDefaultPortfolioLinktreeConfig({
+      developerName: db.developerSettings?.developerName,
+      agencyHeadline: db.developerSettings?.agencyHeadline,
+      developerWhatsapp: db.developerSettings?.developerWhatsapp,
+      developerEmail: db.developerSettings?.developerEmail,
+    });
+    const merged: LinktreeConfig = existing
+      ? {
+          ...defaults,
+          ...existing,
+          slug: DEVELOPER_PORTFOLIO_SLUG,
+          storeSlug: DEVELOPER_PORTFOLIO_SLUG,
+          linktreeMode: 'portfolio',
+          lockFirstCatalogLink: false,
+          customLinks: Array.isArray(existing.customLinks)
+            ? existing.customLinks
+            : defaults.customLinks,
+          socialLinks: Array.isArray(existing.socialLinks)
+            ? existing.socialLinks
+            : defaults.socialLinks,
+        }
+      : defaults;
+
+    return {
+      linktree: merged,
+      storeSlug: DEVELOPER_PORTFOLIO_SLUG,
+      storeMode: 'catalog',
+      storeTitle: merged.displayName,
+      isPro: true,
+    };
+  }
+
   const resolved = await resolveShowcaseForOrderAsync(db, rawSlug);
   if (!resolved) {
     return null;
@@ -4434,6 +4474,15 @@ export async function saveLinktreeForStoreAsync(params: {
 
   const db = ensureDb();
   const { storeSlug, storeMode, isPro, qr, menu, linktree: prev } = current;
+  const isPortfolio = isDeveloperPortfolioSlug(storeSlug);
+
+  if (isPortfolio && !params.isAdmin) {
+    return {
+      success: false,
+      status: 403,
+      error: 'Apenas o desenvolvedor administrador pode editar este Linktree de portfólio.',
+    };
+  }
 
   if (!params.isAdmin) {
     if (!params.user) {
@@ -4470,7 +4519,7 @@ export async function saveLinktreeForStoreAsync(params: {
 
   const inc = params.incoming || {};
   const cleanCustomLinks = Array.isArray(inc.customLinks)
-    ? inc.customLinks.slice(0, 20).map((lnk, idx) => ({
+    ? inc.customLinks.slice(0, isPortfolio ? 30 : 20).map((lnk, idx) => ({
         id: String(lnk.id || `lnk-${Date.now()}-${idx}`).slice(0, 48),
         title: String(lnk.title || 'Link').trim().slice(0, 80) || 'Link',
         subtitle: lnk.subtitle
@@ -4514,6 +4563,8 @@ export async function saveLinktreeForStoreAsync(params: {
     slug: storeSlug,
     storeSlug,
     storeMode,
+    linktreeMode: isPortfolio ? 'portfolio' : 'store_catalog',
+    lockFirstCatalogLink: !isPortfolio,
     displayName:
       String(inc.displayName || prev.displayName).trim().slice(0, 60) ||
       prev.displayName,

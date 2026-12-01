@@ -17,8 +17,12 @@ import AdminStoresProPanel from '@/components/AdminStoresProPanel';
 import AdminVouchersPanel from '@/components/AdminVouchersPanel';
 import AdminSecurityPanel from '@/components/AdminSecurityPanel';
 import AdminAffiliatesPanel from '@/components/AdminAffiliatesPanel';
+import LinktreeBuilderModal from '@/components/LinktreeBuilderModal';
+import { DEVELOPER_PORTFOLIO_SLUG } from '@/lib/linktree';
 import {
   Inbox,
+  LayoutTemplate,
+  ExternalLink,
   MessageCircle,
   CheckCircle2,
   Clock,
@@ -200,6 +204,7 @@ export default function DeveloperAdminDashboard() {
 
   // Settings & Password panels
   const [showSettings, setShowSettings] = useState(false);
+  const [isPortfolioLinktreeOpen, setIsPortfolioLinktreeOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedToast, setSettingsSavedToast] = useState(false);
 
@@ -940,6 +945,15 @@ export default function DeveloperAdminDashboard() {
 
               <button
                 type="button"
+                onClick={() => setIsPortfolioLinktreeOpen(true)}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 hover:from-cyan-500/30 hover:to-emerald-500/30 text-cyan-300 text-xs font-extrabold border border-cyan-500/40 transition whitespace-nowrap"
+              >
+                <LayoutTemplate className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Meu Linktree (Portfólio)</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   setShowSettings(!showSettings);
                   setShowPasswordModal(false);
@@ -1511,6 +1525,50 @@ export default function DeveloperAdminDashboard() {
                 <p className="text-[11px] text-slate-400 mt-1.5">
                   {platformStats.totalScans} leituras de QR nas mesas
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION: DEVELOPER PERSONAL PORTFOLIO LINKTREE */}
+          {activeAppSection === 'overview' && (
+            <div className="mb-8 p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-[#0e1a2f] via-[#101726] to-[#0d1f23] border-2 border-cyan-500/35 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500 to-emerald-400 text-slate-950 flex items-center justify-center shrink-0 shadow-glow">
+                  <LayoutTemplate className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-extrabold text-white">
+                      Meu Linktree Pessoal &amp; Portfólio de Sites
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-cyan-500/20 border border-cyan-400/40 text-cyan-300">
+                      Sem Link Travado • 100% Livre
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+                    Crie sua bio profissional com formas, animações, logos das suas redes (GitHub, Instagram, WhatsApp, LinkedIn) e adicione livremente todos os sites e sistemas do seu portfólio em{' '}
+                    <span className="font-mono text-cyan-300">/bio/{DEVELOPER_PORTFOLIO_SLUG}</span>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsPortfolioLinktreeOpen(true)}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-xs uppercase tracking-wider shadow-glow transition flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Montar Meu Portfólio</span>
+                </button>
+                <Link
+                  href={`/bio/${DEVELOPER_PORTFOLIO_SLUG}`}
+                  target="_blank"
+                  className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Ver /bio/{DEVELOPER_PORTFOLIO_SLUG}</span>
+                </Link>
               </div>
             </div>
           )}
@@ -2376,6 +2434,15 @@ export default function DeveloperAdminDashboard() {
       )}
 
       <Footer />
+
+      {isPortfolioLinktreeOpen && (
+        <LinktreeBuilderModal
+          isOpen={isPortfolioLinktreeOpen}
+          onClose={() => setIsPortfolioLinktreeOpen(false)}
+          slug={DEVELOPER_PORTFOLIO_SLUG}
+          onSaved={() => fetchDashboardData(true)}
+        />
+      )}
     </div>
   );
 }
