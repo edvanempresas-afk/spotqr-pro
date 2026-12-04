@@ -40,11 +40,51 @@ const PARTICLE_POSITIONS = [
 ];
 
 export default function PublicLinktreeView({
-  config,
+  config: initialConfig,
   isPro,
   isPreview = false,
 }: PublicLinktreeViewProps) {
+  const [config, setConfig] = useState<LinktreeConfig>(initialConfig);
   const [copiedBio, setCopiedBio] = useState(false);
+
+  useEffect(() => {
+    setConfig(initialConfig);
+  }, [initialConfig]);
+
+  useEffect(() => {
+    if (isPreview || !isPro) return;
+    let cancelled = false;
+    fetch(
+      `/api/linktree?slug=${encodeURIComponent(initialConfig.storeSlug)}&t=${Date.now()}`,
+      { cache: 'no-store' }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.success && data.linktree) {
+          const fresh = data.linktree as LinktreeConfig;
+          if (
+            fresh.updatedAt !== initialConfig.updatedAt ||
+            fresh.themePreset !== initialConfig.themePreset ||
+            fresh.avatarUrl !== initialConfig.avatarUrl ||
+            fresh.slug !== initialConfig.slug
+          ) {
+            setConfig(fresh);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    initialConfig.storeSlug,
+    initialConfig.updatedAt,
+    initialConfig.themePreset,
+    initialConfig.avatarUrl,
+    initialConfig.slug,
+    isPreview,
+    isPro,
+  ]);
 
   const theme = useMemo(
     () => getLinktreeThemePreset(config.themePreset),
@@ -93,7 +133,8 @@ export default function PublicLinktreeView({
 
   const handleCopyPageLink = async () => {
     if (typeof window === 'undefined') return;
-    const url = `${window.location.origin}/bio/${config.storeSlug}`;
+    const activeSlug = config.slug || config.storeSlug;
+    const url = `${window.location.origin}/bio/${activeSlug}`;
     try {
       if (navigator.share && !isPreview) {
         await navigator.share({

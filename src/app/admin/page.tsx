@@ -533,6 +533,11 @@ export default function DeveloperAdminDashboard() {
           if (data.settings.adminUsername) {
             setNewUsername(data.settings.adminUsername);
           }
+        } else if (data.settings?.portfolioBioSlug) {
+          setSettings((prev) => ({
+            ...prev,
+            portfolioBioSlug: data.settings.portfolioBioSlug,
+          }));
         }
         if (data.platformStats) setPlatformStats(data.platformStats);
         if (typeof data.cloudPersistenceEnabled === 'boolean') {
@@ -1562,7 +1567,9 @@ export default function DeveloperAdminDashboard() {
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
                     Crie sua bio profissional com formas, animações, logos das suas redes (GitHub, Instagram, WhatsApp, LinkedIn) e adicione livremente todos os sites e sistemas do seu portfólio em{' '}
-                    <span className="font-mono text-cyan-300">/bio/{DEVELOPER_PORTFOLIO_SLUG}</span>.
+                    <span className="font-mono text-cyan-300">
+                      /bio/{settings.portfolioBioSlug || DEVELOPER_PORTFOLIO_SLUG}
+                    </span>.
                   </p>
                 </div>
               </div>
@@ -1577,12 +1584,12 @@ export default function DeveloperAdminDashboard() {
                   <span>Montar Meu Portfólio</span>
                 </button>
                 <Link
-                  href={`/bio/${DEVELOPER_PORTFOLIO_SLUG}`}
+                  href={`/bio/${settings.portfolioBioSlug || DEVELOPER_PORTFOLIO_SLUG}`}
                   target="_blank"
                   className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 transition"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Ver /bio/{DEVELOPER_PORTFOLIO_SLUG}</span>
+                  <span>Ver /bio/{settings.portfolioBioSlug || DEVELOPER_PORTFOLIO_SLUG}</span>
                 </Link>
               </div>
             </div>

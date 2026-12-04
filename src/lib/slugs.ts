@@ -2,6 +2,8 @@
  * Friendly slug normalization, validation, and 3-option generator for PRO stores.
  */
 
+const PORTFOLIO_RESERVED_ALIASES = new Set(['portfolio', 'edvan-dev']);
+
 const RESERVED_SLUGS = new Set([
   'demo-restaurante',
   'demo-catalogo',
@@ -61,7 +63,10 @@ export function normalizeFriendlySlug(raw: string): string {
     .slice(0, 50);
 }
 
-export function isValidFriendlySlugFormat(slug: string): {
+export function isValidFriendlySlugFormat(
+  slug: string,
+  options?: { allowPortfolioAliases?: boolean }
+): {
   valid: boolean;
   reason?: string;
 } {
@@ -89,7 +94,10 @@ export function isValidFriendlySlugFormat(slug: string): {
       reason: 'O link deve conter pelo menos uma letra.',
     };
   }
-  if (RESERVED_SLUGS.has(slug)) {
+  if (
+    RESERVED_SLUGS.has(slug) &&
+    !(options?.allowPortfolioAliases && PORTFOLIO_RESERVED_ALIASES.has(slug))
+  ) {
     return {
       valid: false,
       reason: 'Este endereço é reservado pelo sistema. Escolha outro nome.',
@@ -179,6 +187,78 @@ export function generateFriendlySlugSuggestions(
       available.push(numbered);
     }
     counter++;
+  }
+
+  return available;
+}
+
+/**
+ * Generates up to 3 relevant, human-friendly Linktree /bio/[slug] URL suggestions.
+ */
+export function generateLinktreeBioSlugSuggestions(params: {
+  displayName: string;
+  currentBioSlug: string;
+  isPortfolio: boolean;
+  developerName?: string;
+  isAvailable: (candidate: string) => boolean;
+}): string[] {
+  const cleanCurrent = normalizeFriendlySlug(params.currentBioSlug);
+  const candidates: string[] = [];
+
+  const push = (raw: string) => {
+    const s = normalizeFriendlySlug(raw);
+    if (!s || s === cleanCurrent) return;
+    if (
+      !isValidFriendlySlugFormat(s, {
+        allowPortfolioAliases: params.isPortfolio,
+      }).valid
+    ) {
+      return;
+    }
+    if (!candidates.includes(s)) candidates.push(s);
+  };
+
+  if (params.isPortfolio) {
+    const devNorm = normalizeFriendlySlug(params.developerName || '');
+    const devWords = devNorm
+      .split('-')
+      .filter((w) => w && !STOP_WORDS.has(w) && w.length > 1);
+    const firstDevWord = devWords[0] || '';
+    if (devWords.length >= 2) {
+      push(`${devWords[0]}-${devWords[1]}`);
+    }
+    if (firstDevWord && !firstDevWord.includes('dev')) {
+      push(`${firstDevWord}-dev`);
+      push(`${firstDevWord}-sites`);
+    }
+    push('edvan-nascimento');
+    push('edvan-dev');
+    push('edvan-sites');
+    push('edvan-ia');
+  }
+
+  const titleWords = normalizeFriendlySlug(params.displayName)
+    .split('-')
+    .filter((w) => w && !STOP_WORDS.has(w));
+  if (titleWords.length >= 2) {
+    push(titleWords.slice(0, 2).join('-'));
+    push(`${titleWords.slice(0, 2).join('-')}-links`);
+  } else if (titleWords.length === 1) {
+    push(titleWords[0]);
+    push(`${titleWords[0]}-oficial`);
+    push(`${titleWords[0]}-links`);
+  }
+
+  const baseAnchor = titleWords.slice(0, 2).join('-') || 'meu-linktree';
+  push(`${baseAnchor}-bio`);
+  push(`links-${baseAnchor}`);
+
+  const available: string[] = [];
+  for (const cand of candidates) {
+    if (params.isAvailable(cand)) {
+      available.push(cand);
+      if (available.length >= 3) return available;
+    }
   }
 
   return available;

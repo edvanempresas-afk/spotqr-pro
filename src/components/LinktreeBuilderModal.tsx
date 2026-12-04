@@ -43,7 +43,11 @@ import {
   buildCatalogPrimaryHref,
   detectSocialNetworkFromUrl,
 } from '@/lib/linktree';
-import { compressImageFileToDataUrl } from '@/lib/image-upload';
+import {
+  compressImageFileToDataUrl,
+  normalizeAvatarDataUrlForShare,
+} from '@/lib/image-upload';
+import { normalizeFriendlySlug } from '@/lib/slugs';
 import { getDefaultFrameTexts, renderStyledQR } from '@/lib/qr-canvas';
 import { SocialBrandIcon } from './SocialBrandIcon';
 import PublicLinktreeView from './PublicLinktreeView';
@@ -82,23 +86,62 @@ export default function LinktreeBuilderModal({
   const [activeTab, setActiveTab] = useState<BuilderTab>('links');
   const [mobileView, setMobileView] = useState<'editor' | 'preview'>('editor');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [bioSlugDraft, setBioSlugDraft] = useState('');
+  const [slugSuggestions, setSlugSuggestions] = useState<string[]>([]);
+  const [applyingSlug, setApplyingSlug] = useState(false);
+  const [slugFeedback, setSlugFeedback] = useState<{
+    type: 'success' | 'error' | 'available' | 'same';
+    text: string;
+  } | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const slugCardRef = useRef<HTMLDivElement | null>(null);
+
+  const loadSlugMetadata = async (backing: string, titleStr?: string) => {
+    try {
+      const url = `/api/linktree/friendly-slug?slug=${encodeURIComponent(
+        backing
+      )}&title=${encodeURIComponent(titleStr || '')}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.suggestions)) {
+          setSlugSuggestions(data.suggestions);
+        }
+      }
+    } catch {
+      // Ignore slug suggestion load errors
+    }
+  };
 
   useEffect(() => {
     if (!isOpen || !slug) return;
     let active = true;
     setLoading(true);
     setErrorMsg(null);
+    setSlugFeedback(null);
 
-    fetch(`/api/linktree?slug=${encodeURIComponent(slug)}`, {
+    fetch(`/api/linktree?slug=${encodeURIComponent(slug)}&t=${Date.now()}`, {
       cache: 'no-store',
     })
       .then((res) => res.json())
       .then((data) => {
         if (!active) return;
         if (data?.success && data.linktree) {
-          setConfig(data.linktree);
+          const lt = data.linktree as LinktreeConfig;
+          setConfig(lt);
+          setBioSlugDraft(lt.slug || lt.storeSlug || slug);
           setIsPro(Boolean(data.isPro));
+          loadSlugMetadata(lt.storeSlug || slug, lt.displayName);
+
+          if (lt.avatarUrl?.startsWith('data:image/webp')) {
+            normalizeAvatarDataUrlForShare(lt.avatarUrl).then((upgraded) => {
+              if (active && upgraded !== lt.avatarUrl) {
+                setConfig((prev) =>
+                  prev ? { ...prev, avatarUrl: upgraded } : prev
+                );
+              }
+            });
+          }
         } else {
           setErrorMsg(data?.error || 'Não foi possível carregar o Linktree.');
         }
@@ -115,6 +158,56 @@ export default function LinktreeBuilderModal({
     };
   }, [isOpen, slug]);
 
+  useEffect(() => {
+    if (!isOpen || !config) return;
+    const currentBio = (config.slug || config.storeSlug || '').toLowerCase();
+    const normalized = normalizeFriendlySlug(bioSlugDraft);
+    if (!normalized) {
+      setSlugFeedback(null);
+      return;
+    }
+    if (normalized === currentBio) {
+      setSlugFeedback({
+        type: 'same',
+        text: 'Endereço atual publicado',
+      });
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/linktree/friendly-slug?slug=${encodeURIComponent(
+            config.storeSlug || slug
+          )}&candidate=${encodeURIComponent(normalized)}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.check?.available) {
+          setSlugFeedback({
+            type: 'available',
+            text: `Disponível: /bio/${data.check.normalized}`,
+          });
+        } else {
+          setSlugFeedback({
+            type: 'error',
+            text: data.check?.reason || 'Link indisponível.',
+          });
+        }
+      } catch {
+        // Ignore live check failure
+      }
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [bioSlugDraft, config, isOpen, slug]);
+
   if (!isOpen) return null;
 
   const publicOrigin =
@@ -122,11 +215,79 @@ export default function LinktreeBuilderModal({
       ? window.location.origin
       : 'https://www.spotqr.com.br';
   const effectiveSlug = config?.storeSlug || slug;
-  const bioPublicPath = `/bio/${effectiveSlug}`;
+  const activeBioSlug = config?.slug || effectiveSlug;
+  const bioPublicPath = `/bio/${activeBioSlug}`;
   const bioPublicFullUrl = `${publicOrigin}${bioPublicPath}`;
   const primaryCatalogUrl = config
     ? buildCatalogPrimaryHref(config.storeSlug, config.storeMode)
     : `/catalogo/${slug}`;
+
+  const handleApplyBioSlug = async (explicitCandidate?: string) => {
+    if (!config) return;
+    if (!isPro) {
+      onRequirePro?.(effectiveSlug);
+      return;
+    }
+    const targetSlug = normalizeFriendlySlug(
+      explicitCandidate ?? bioSlugDraft
+    );
+    if (!targetSlug) {
+      setSlugFeedback({
+        type: 'error',
+        text: 'Digite um nome amigável com pelo menos 3 letras.',
+      });
+      return;
+    }
+    if (explicitCandidate) {
+      setBioSlugDraft(targetSlug);
+    }
+
+    setApplyingSlug(true);
+    setErrorMsg(null);
+    try {
+      const upgradedAvatar = config.avatarUrl?.startsWith('data:image/webp')
+        ? await normalizeAvatarDataUrlForShare(config.avatarUrl)
+        : config.avatarUrl;
+      const res = await fetch('/api/linktree', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save',
+          slug: effectiveSlug,
+          config: {
+            ...config,
+            avatarUrl: upgradedAvatar,
+            slug: targetSlug,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setSlugFeedback({
+          type: 'error',
+          text: data.error || 'Não foi possível aplicar o novo endereço.',
+        });
+        return;
+      }
+      if (data.linktree) {
+        setConfig(data.linktree);
+        setBioSlugDraft(data.linktree.slug || targetSlug);
+      }
+      setSlugFeedback({
+        type: 'success',
+        text: `Link atualizado para /bio/${data.linktree?.slug || targetSlug}!`,
+      });
+      loadSlugMetadata(effectiveSlug, config.displayName);
+      onSaved?.();
+    } catch {
+      setSlugFeedback({
+        type: 'error',
+        text: 'Erro de conexão ao atualizar link.',
+      });
+    } finally {
+      setApplyingSlug(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!config) return;
@@ -137,13 +298,26 @@ export default function LinktreeBuilderModal({
     setSaving(true);
     setErrorMsg(null);
     try {
+      const upgradedAvatar = config.avatarUrl?.startsWith('data:image/webp')
+        ? await normalizeAvatarDataUrlForShare(config.avatarUrl)
+        : config.avatarUrl;
+      const desiredBioSlug = normalizeFriendlySlug(bioSlugDraft);
+      const payloadConfig: LinktreeConfig = {
+        ...config,
+        avatarUrl: upgradedAvatar,
+        slug:
+          desiredBioSlug && desiredBioSlug.length >= 3
+            ? desiredBioSlug
+            : activeBioSlug,
+      };
+
       const res = await fetch('/api/linktree', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'save',
           slug: effectiveSlug,
-          config,
+          config: payloadConfig,
         }),
       });
       const data = await res.json();
@@ -152,6 +326,8 @@ export default function LinktreeBuilderModal({
         return;
       }
       setConfig(data.linktree);
+      setBioSlugDraft(data.linktree.slug || effectiveSlug);
+      loadSlugMetadata(effectiveSlug, data.linktree.displayName);
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2600);
       onSaved?.();
@@ -224,7 +400,7 @@ export default function LinktreeBuilderModal({
     if (!file || !config) return;
     setUploadingAvatar(true);
     try {
-      const compressed = await compressImageFileToDataUrl(file, 'logo');
+      const compressed = await compressImageFileToDataUrl(file, 'avatar');
       setConfig({ ...config, avatarUrl: compressed });
     } catch (err: any) {
       setErrorMsg(err?.message || 'Erro ao carregar imagem.');
@@ -358,6 +534,20 @@ export default function LinktreeBuilderModal({
                 >
                   {copiedUrl ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   <span>{copiedUrl ? 'Copiado!' : 'Copiar Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('links');
+                    setMobileView('editor');
+                    setTimeout(() => {
+                      slugCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 60);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-bold text-[10px] transition"
+                >
+                  <Link2 className="w-3 h-3" />
+                  <span>Personalizar URL</span>
                 </button>
               </div>
             </div>
@@ -546,6 +736,91 @@ export default function LinktreeBuilderModal({
               <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
                 {activeTab === 'links' && (
                   <>
+                    {/* FRIENDLY BIO URL SLUG EDITOR */}
+                    <div
+                      ref={slugCardRef}
+                      className="p-4 rounded-2xl bg-slate-900/90 border border-cyan-500/35 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                          <Link2 className="w-3.5 h-3.5" />
+                          <span>Link Amigável do Seu Linktree</span>
+                        </label>
+                        {slugFeedback && (
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              slugFeedback.type === 'error'
+                                ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                                : slugFeedback.type === 'available' ||
+                                  slugFeedback.type === 'success'
+                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-slate-800 text-slate-300 border border-slate-700'
+                            }`}
+                          >
+                            {slugFeedback.text}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="flex-1 flex items-center bg-slate-950 border border-slate-700 focus-within:border-cyan-400 rounded-xl px-3 py-2 overflow-hidden">
+                          <span className="text-[11px] font-mono text-slate-500 shrink-0 select-none">
+                            spotqr.com.br/bio/
+                          </span>
+                          <input
+                            type="text"
+                            value={bioSlugDraft}
+                            onChange={(e) =>
+                              setBioSlugDraft(
+                                e.target.value
+                                  .toLowerCase()
+                                  .replace(/\s+/g, '-')
+                                  .replace(/[^a-z0-9-]/g, '')
+                              )
+                            }
+                            placeholder={isPortfolioMode ? 'edvan-dev' : 'minha-loja'}
+                            className="flex-1 min-w-0 bg-transparent text-xs font-mono font-bold text-emerald-300 outline-none ml-0.5"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyBioSlug()}
+                          disabled={
+                            applyingSlug ||
+                            !normalizeFriendlySlug(bioSlugDraft) ||
+                            normalizeFriendlySlug(bioSlugDraft) === activeBioSlug ||
+                            slugFeedback?.type === 'error'
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs transition disabled:opacity-45 shrink-0 flex items-center justify-center gap-1.5"
+                        >
+                          {applyingSlug ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          <span>Aplicar Link</span>
+                        </button>
+                      </div>
+
+                      {slugSuggestions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="text-[10px] text-slate-400 font-semibold">
+                            Sugestões:
+                          </span>
+                          {slugSuggestions.map((sug) => (
+                            <button
+                              key={sug}
+                              type="button"
+                              onClick={() => setBioSlugDraft(sug)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-cyan-500/20 border border-slate-700 hover:border-cyan-400/50 text-[11px] font-mono text-cyan-300 transition"
+                            >
+                              /bio/{sug}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
                     {/* FIXED LINK #1 FOR STORES, OR UNLOCKED PORTFOLIO MODE FOR DEVELOPER */}
                     {isPortfolioMode ? (
                       <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-950/60 to-slate-900 border border-sky-500/40 flex flex-wrap items-center justify-between gap-2">

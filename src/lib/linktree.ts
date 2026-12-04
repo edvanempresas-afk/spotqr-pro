@@ -244,9 +244,17 @@ export function sanitizePublicHref(rawUrl: string, network?: LinktreeSocialNetwo
 export const DEVELOPER_PORTFOLIO_SLUG = 'portfolio';
 export const DEVELOPER_PORTFOLIO_ALIASES = ['portfolio', 'edvan-dev'];
 
-export function isDeveloperPortfolioSlug(slug?: string | null): boolean {
+export function isDeveloperPortfolioSlug(
+  slug?: string | null,
+  customPortfolioSlug?: string | null
+): boolean {
   const clean = String(slug || '').trim().toLowerCase();
-  return DEVELOPER_PORTFOLIO_ALIASES.includes(clean);
+  if (!clean) return false;
+  if (DEVELOPER_PORTFOLIO_ALIASES.includes(clean)) return true;
+  if (customPortfolioSlug && clean === customPortfolioSlug.trim().toLowerCase()) {
+    return true;
+  }
+  return false;
 }
 
 export function buildCatalogPrimaryHref(

@@ -81,6 +81,7 @@ interface DatabaseSchema {
   referralConversions?: Record<string, ReferralConversion>;
   affiliatePayouts?: Record<string, AffiliatePayout>;
   linktrees?: Record<string, LinktreeConfig>;
+  linktreeSlugIndex?: Record<string, string>;
   calculatorUsage?: Record<string, CalculatorDailyUsageRecord>;
 }
 
@@ -650,6 +651,16 @@ function ensureDb(): DatabaseSchema {
       modified = true;
     }
 
+    if (!parsed.linktrees) {
+      parsed.linktrees = {};
+      modified = true;
+    }
+
+    if (!parsed.linktreeSlugIndex) {
+      parsed.linktreeSlugIndex = {};
+      modified = true;
+    }
+
     if (modified) {
       saveDb(parsed);
     }
@@ -749,29 +760,54 @@ export function isCloudPersistenceConfigured(): boolean {
   return Boolean(getCloudKVConfig());
 }
 
-async function kvRequest(command: unknown[]): Promise<any> {
+async function kvRequestWithStatus(
+  command: unknown[]
+): Promise<{ ok: boolean; result: any }> {
   const cfg = getCloudKVConfig();
-  if (!cfg) return null;
-  try {
-    const res = await fetch(cfg.url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${cfg.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(command),
-      cache: 'no-store',
-    });
-    if (!res.ok) {
-      console.error('[SpotQR Cloud KV] HTTP error:', res.status);
-      return null;
+  if (!cfg) return { ok: false, result: null };
+
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const fetchOpts: RequestInit = {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(command),
+        cache: 'no-store',
+      };
+      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        fetchOpts.signal = AbortSignal.timeout(5000);
+      }
+
+      const res = await fetch(cfg.url, fetchOpts);
+      if (res.ok) {
+        const data = await res.json();
+        return { ok: true, result: data?.result ?? null };
+      }
+
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt === maxAttempts) {
+        console.error('[SpotQR Cloud KV] HTTP error:', res.status);
+        return { ok: false, result: null };
+      }
+    } catch (err) {
+      if (attempt === maxAttempts) {
+        console.error('[SpotQR Cloud KV] Network error:', err);
+        return { ok: false, result: null };
+      }
     }
-    const data = await res.json();
-    return data?.result ?? null;
-  } catch (err) {
-    console.error('[SpotQR Cloud KV] Network error:', err);
-    return null;
+    await new Promise((r) => setTimeout(r, 90 * attempt));
   }
+
+  return { ok: false, result: null };
+}
+
+async function kvRequest(command: unknown[]): Promise<any> {
+  const res = await kvRequestWithStatus(command);
+  return res.result;
 }
 
 export async function syncDbFromCloud(): Promise<void> {
@@ -1096,22 +1132,33 @@ export async function reconcileCloudSlugMigrations(): Promise<void> {
     await deleteCloudMenu(from);
 
     db.linktrees = db.linktrees || {};
+    db.linktreeSlugIndex = db.linktreeSlugIndex || {};
+    let indexChanged = false;
     if (!db.linktrees[to]) {
       await syncLinktreeFromCloud(from);
       const loadedLt = db.linktrees[from];
       if (loadedLt) {
+        const keepCustomBioSlug =
+          loadedLt.slug && loadedLt.slug !== from ? loadedLt.slug : to;
         db.linktrees[to] = {
           ...loadedLt,
-          slug: to,
+          slug: keepCustomBioSlug,
           storeSlug: to,
           updatedAt: new Date().toISOString(),
         };
+        if (keepCustomBioSlug !== to) {
+          db.linktreeSlugIndex[keepCustomBioSlug] = to;
+          indexChanged = true;
+        }
         delete db.linktrees[from];
         saveDb(db);
       }
     }
     if (db.linktrees[to]) {
       await persistLinktreeToCloud(db.linktrees[to]);
+    }
+    if (indexChanged) {
+      await persistLinktreeSlugIndexToCloud();
     }
     if (getCloudKVConfig()) {
       await kvRequest(['DEL', `spotqr:linktree:${from}`]);
@@ -4295,47 +4342,187 @@ export function getSuggestedSegmentForUser(
   return inferBusinessSegmentFromText(combinedText, fallbackMode);
 }
 
-export async function syncLinktreeFromCloud(slug: string): Promise<void> {
-  if (!slug || !getCloudKVConfig()) return;
-  const raw = await kvRequest(['GET', `spotqr:linktree:${slug}`]);
-  if (typeof raw !== 'string' || !raw) return;
+const LINKTREE_SLUG_INDEX_CLOUD_KEY = 'spotqr:linktree_slug_index';
+
+export async function syncLinktreeSlugIndexFromCloud(): Promise<boolean> {
+  if (!getCloudKVConfig()) return true;
+  const { ok, result: raw } = await kvRequestWithStatus([
+    'GET',
+    LINKTREE_SLUG_INDEX_CLOUD_KEY,
+  ]);
+  if (!ok) return false;
+  if (typeof raw !== 'string' || !raw) return true;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    if (parsed && typeof parsed === 'object') {
+      const db = ensureDb();
+      db.linktreeSlugIndex = { ...(db.linktreeSlugIndex || {}), ...parsed };
+      saveDb(db);
+    }
+  } catch {
+    // Ignore malformed slug index
+  }
+  return true;
+}
+
+export async function persistLinktreeSlugIndexToCloud(): Promise<void> {
+  if (!getCloudKVConfig()) return;
+  const db = ensureDb();
+  await kvRequest([
+    'SET',
+    LINKTREE_SLUG_INDEX_CLOUD_KEY,
+    JSON.stringify(db.linktreeSlugIndex || {}),
+  ]);
+}
+
+export async function syncLinktreeFromCloud(
+  backingSlug: string
+): Promise<{ ok: boolean; found: boolean }> {
+  if (!backingSlug || !getCloudKVConfig()) {
+    return { ok: true, found: false };
+  }
+  const { ok, result: raw } = await kvRequestWithStatus([
+    'GET',
+    `spotqr:linktree:${backingSlug}`,
+  ]);
+  if (!ok) return { ok: false, found: false };
+  if (typeof raw !== 'string' || !raw) return { ok: true, found: false };
   try {
     const parsed: LinktreeConfig = JSON.parse(raw);
     const db = ensureDb();
     db.linktrees = db.linktrees || {};
-    db.linktrees[slug] = parsed;
+    db.linktrees[backingSlug] = parsed;
     saveDb(db);
+    return { ok: true, found: true };
   } catch {
-    // Ignore malformed linktree record
+    return { ok: true, found: false };
   }
 }
 
 export async function persistLinktreeToCloud(
   config: LinktreeConfig
 ): Promise<void> {
-  if (!config?.slug || !getCloudKVConfig()) return;
+  const storageKey = config?.storeSlug || config?.slug;
+  if (!storageKey || !getCloudKVConfig()) return;
   await kvRequest([
     'SET',
-    `spotqr:linktree:${config.slug}`,
+    `spotqr:linktree:${storageKey}`,
     JSON.stringify(config),
   ]);
+}
+
+function setLinktreeSlugMappingInDb(
+  db: DatabaseSchema,
+  newBioSlug: string,
+  backingSlug: string
+): void {
+  db.linktreeSlugIndex = db.linktreeSlugIndex || {};
+  // Remove previous custom mapping pointing to this same backingSlug so unused names are freed
+  for (const [mappedSlug, target] of Object.entries(db.linktreeSlugIndex)) {
+    if (target === backingSlug && mappedSlug !== newBioSlug) {
+      delete db.linktreeSlugIndex[mappedSlug];
+    }
+  }
+  if (newBioSlug && newBioSlug !== backingSlug) {
+    db.linktreeSlugIndex[newBioSlug] = backingSlug;
+  } else if (newBioSlug === backingSlug) {
+    delete db.linktreeSlugIndex[newBioSlug];
+  }
+}
+
+export async function isLinktreeBioSlugAvailableAsync(
+  rawCandidate: string,
+  backingSlug: string
+): Promise<{ available: boolean; normalized: string; reason?: string }> {
+  await syncDbFromCloud();
+  await syncLinktreeSlugIndexFromCloud();
+
+  const db = ensureDb();
+  const normalized = normalizeFriendlySlug(rawCandidate);
+  const isPortfolio = isDeveloperPortfolioSlug(
+    backingSlug,
+    db.developerSettings?.portfolioBioSlug
+  );
+
+  const fmt = isValidFriendlySlugFormat(normalized, {
+    allowPortfolioAliases: isPortfolio,
+  });
+  if (!fmt.valid) {
+    return { available: false, normalized, reason: fmt.reason };
+  }
+
+  // If this candidate resolves to the caller's own Linktree, it's valid
+  const indexedTarget = db.linktreeSlugIndex?.[normalized];
+  if (indexedTarget && indexedTarget !== backingSlug) {
+    return {
+      available: false,
+      normalized,
+      reason: 'Este endereço de Linktree já está em uso por outra página.',
+    };
+  }
+
+  if (
+    isDeveloperPortfolioSlug(normalized, db.developerSettings?.portfolioBioSlug) &&
+    !isPortfolio
+  ) {
+    return {
+      available: false,
+      normalized,
+      reason: 'Este link já pertence a outra página oficial.',
+    };
+  }
+
+  // Avoid colliding with another store's slug (allow if it matches this store's own slug)
+  if (normalized !== backingSlug) {
+    const ownedBySameStore =
+      db.dynamicQRs?.[backingSlug]?.slug === normalized ||
+      db.dynamicQRs?.[backingSlug]?.customSlug === normalized ||
+      db.slugRedirects?.[normalized] === backingSlug;
+
+    if (
+      !ownedBySameStore &&
+      (db.dynamicQRs?.[normalized] ||
+        db.menus?.[normalized] ||
+        db.slugRedirects?.[normalized])
+    ) {
+      return {
+        available: false,
+        normalized,
+        reason: 'Este link já está em uso por outro catálogo/cardápio.',
+      };
+    }
+  }
+
+  return { available: true, normalized };
 }
 
 export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
   linktree: LinktreeConfig;
   storeSlug: string;
+  bioSlug: string;
   storeMode: 'menu' | 'catalog';
   storeTitle: string;
   isPro: boolean;
+  cloudSyncOk: boolean;
   qr?: DynamicQRRecord;
   menu?: RestaurantMenu;
 } | null> {
   await syncDbFromCloud();
+  const indexOk = await syncLinktreeSlugIndexFromCloud();
   const db = ensureDb();
 
-  if (isDeveloperPortfolioSlug(rawSlug)) {
+  const trimmedRaw = String(rawSlug || '').trim().toLowerCase();
+  const cleanRaw = normalizeFriendlySlug(rawSlug) || trimmedRaw;
+  const indexedTarget =
+    db.linktreeSlugIndex?.[cleanRaw] || db.linktreeSlugIndex?.[trimmedRaw];
+
+  const isPortfolio =
+    isDeveloperPortfolioSlug(cleanRaw, db.developerSettings?.portfolioBioSlug) ||
+    indexedTarget === DEVELOPER_PORTFOLIO_SLUG;
+
+  if (isPortfolio) {
     db.linktrees = db.linktrees || {};
-    await syncLinktreeFromCloud(DEVELOPER_PORTFOLIO_SLUG);
+    const ltSync = await syncLinktreeFromCloud(DEVELOPER_PORTFOLIO_SLUG);
     const existing = db.linktrees[DEVELOPER_PORTFOLIO_SLUG];
     const defaults = createDefaultPortfolioLinktreeConfig({
       developerName: db.developerSettings?.developerName,
@@ -4343,11 +4530,18 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
       developerWhatsapp: db.developerSettings?.developerWhatsapp,
       developerEmail: db.developerSettings?.developerEmail,
     });
+    const activeBioSlug =
+      db.developerSettings?.portfolioBioSlug ||
+      (existing?.slug && existing.slug !== DEVELOPER_PORTFOLIO_SLUG
+        ? existing.slug
+        : undefined) ||
+      DEVELOPER_PORTFOLIO_SLUG;
+
     const merged: LinktreeConfig = existing
       ? {
           ...defaults,
           ...existing,
-          slug: DEVELOPER_PORTFOLIO_SLUG,
+          slug: activeBioSlug,
           storeSlug: DEVELOPER_PORTFOLIO_SLUG,
           linktreeMode: 'portfolio',
           lockFirstCatalogLink: false,
@@ -4358,24 +4552,27 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
             ? existing.socialLinks
             : defaults.socialLinks,
         }
-      : defaults;
+      : { ...defaults, slug: activeBioSlug, storeSlug: DEVELOPER_PORTFOLIO_SLUG };
 
     return {
       linktree: merged,
       storeSlug: DEVELOPER_PORTFOLIO_SLUG,
+      bioSlug: activeBioSlug,
       storeMode: 'catalog',
       storeTitle: merged.displayName,
       isPro: true,
+      cloudSyncOk: indexOk && ltSync.ok,
     };
   }
 
-  const resolved = await resolveShowcaseForOrderAsync(db, rawSlug);
+  const lookupSlug = indexedTarget || rawSlug;
+  const resolved = await resolveShowcaseForOrderAsync(db, lookupSlug);
   if (!resolved) {
     return null;
   }
 
   const storeSlug = resolved.slug;
-  const qr = resolved.qr || findAssociatedQRForSlugs(db, [rawSlug, storeSlug]);
+  const qr = resolved.qr || findAssociatedQRForSlugs(db, [lookupSlug, storeSlug]);
   const menu = resolved.menu;
   const storeMode: 'menu' | 'catalog' =
     menu?.mode === 'catalog' || qr?.type === 'catalog' ? 'catalog' : 'menu';
@@ -4394,7 +4591,7 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
   db.linktrees = db.linktrees || {};
   const aliases = collectSlugAliases(
     db,
-    rawSlug,
+    lookupSlug,
     storeSlug,
     qr?.slug,
     qr?.customSlug,
@@ -4403,8 +4600,10 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
   );
 
   let existing: LinktreeConfig | undefined;
+  let allCloudSyncsOk = indexOk;
   for (const cand of aliases) {
-    await syncLinktreeFromCloud(cand);
+    const ltSync = await syncLinktreeFromCloud(cand);
+    if (!ltSync.ok) allCloudSyncsOk = false;
     if (db.linktrees[cand]) {
       existing = db.linktrees[cand];
       break;
@@ -4425,11 +4624,14 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
     ownerEmail: qr?.ownerEmail || menu?.ownerEmail,
   });
 
+  const activeBioSlug =
+    existing?.slug && existing.slug !== storeSlug ? existing.slug : storeSlug;
+
   const merged: LinktreeConfig = existing
     ? {
         ...defaults,
         ...existing,
-        slug: storeSlug,
+        slug: activeBioSlug,
         storeSlug,
         storeMode,
         customLinks: Array.isArray(existing.customLinks)
@@ -4444,9 +4646,11 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
   return {
     linktree: merged,
     storeSlug,
+    bioSlug: activeBioSlug,
     storeMode,
     storeTitle,
     isPro,
+    cloudSyncOk: allCloudSyncsOk,
     qr,
     menu,
   };
@@ -4474,7 +4678,10 @@ export async function saveLinktreeForStoreAsync(params: {
 
   const db = ensureDb();
   const { storeSlug, storeMode, isPro, qr, menu, linktree: prev } = current;
-  const isPortfolio = isDeveloperPortfolioSlug(storeSlug);
+  const isPortfolio = isDeveloperPortfolioSlug(
+    storeSlug,
+    db.developerSettings?.portfolioBioSlug
+  );
 
   if (isPortfolio && !params.isAdmin) {
     return {
@@ -4518,6 +4725,29 @@ export async function saveLinktreeForStoreAsync(params: {
   }
 
   const inc = params.incoming || {};
+
+  // Handle optional custom friendly bio URL slug update seamlessly
+  let nextBioSlug = prev.slug || storeSlug;
+  let bioSlugChanged = false;
+  if (typeof inc.slug === 'string' && inc.slug.trim()) {
+    const requestedNorm = normalizeFriendlySlug(inc.slug);
+    if (requestedNorm && requestedNorm !== nextBioSlug) {
+      const avail = await isLinktreeBioSlugAvailableAsync(
+        requestedNorm,
+        storeSlug
+      );
+      if (!avail.available) {
+        return {
+          success: false,
+          status: 409,
+          error: avail.reason || 'Este link amigável não está disponível.',
+        };
+      }
+      nextBioSlug = avail.normalized;
+      bioSlugChanged = true;
+    }
+  }
+
   const cleanCustomLinks = Array.isArray(inc.customLinks)
     ? inc.customLinks.slice(0, isPortfolio ? 30 : 20).map((lnk, idx) => ({
         id: String(lnk.id || `lnk-${Date.now()}-${idx}`).slice(0, 48),
@@ -4560,7 +4790,7 @@ export async function saveLinktreeForStoreAsync(params: {
       : prev.avatarUrl;
 
   const nextConfig: LinktreeConfig = {
-    slug: storeSlug,
+    slug: nextBioSlug,
     storeSlug,
     storeMode,
     linktreeMode: isPortfolio ? 'portfolio' : 'store_catalog',
@@ -4620,10 +4850,64 @@ export async function saveLinktreeForStoreAsync(params: {
 
   db.linktrees = db.linktrees || {};
   db.linktrees[storeSlug] = nextConfig;
+  if (bioSlugChanged) {
+    setLinktreeSlugMappingInDb(db, nextBioSlug, storeSlug);
+    if (isPortfolio) {
+      const baseSettings = db.developerSettings || initialData.developerSettings;
+      db.developerSettings = {
+        developerName: baseSettings?.developerName || 'Edvan Dev',
+        developerWhatsapp: baseSettings?.developerWhatsapp || '',
+        developerEmail: baseSettings?.developerEmail || '',
+        agencyHeadline: baseSettings?.agencyHeadline || '',
+        availableForProjects: baseSettings?.availableForProjects ?? true,
+        ...baseSettings,
+        portfolioBioSlug: nextBioSlug,
+      };
+    }
+  }
   saveDb(db);
+
   await persistLinktreeToCloud(nextConfig);
+  if (bioSlugChanged) {
+    await persistLinktreeSlugIndexToCloud();
+    if (isPortfolio) {
+      await persistSliceToCloud('settings');
+    }
+  }
 
   return { success: true, linktree: nextConfig };
+}
+
+export async function updateLinktreeFriendlySlugAsync(params: {
+  rawSlug: string;
+  newBioSlug: string;
+  user?: ClientUser | null;
+  isAdmin?: boolean;
+}): Promise<{
+  success: boolean;
+  status?: number;
+  error?: string;
+  bioSlug?: string;
+  linktree?: LinktreeConfig;
+}> {
+  const result = await saveLinktreeForStoreAsync({
+    rawSlug: params.rawSlug,
+    incoming: { slug: params.newBioSlug },
+    user: params.user,
+    isAdmin: params.isAdmin,
+  });
+  if (!result.success || !result.linktree) {
+    return {
+      success: false,
+      status: result.status,
+      error: result.error,
+    };
+  }
+  return {
+    success: true,
+    bioSlug: result.linktree.slug,
+    linktree: result.linktree,
+  };
 }
 
 export async function recordLinktreeEventAsync(
@@ -4633,6 +4917,10 @@ export async function recordLinktreeEventAsync(
 ): Promise<boolean> {
   const resolved = await resolveLinktreeForStoreAsync(rawSlug);
   if (!resolved || !resolved.isPro) return false;
+  // Never overwrite cloud KV with fallback defaults if cloud sync had a transient error
+  if (isCloudPersistenceConfigured() && !resolved.cloudSyncOk) {
+    return false;
+  }
 
   const db = ensureDb();
   const cfg = { ...resolved.linktree };
@@ -4647,7 +4935,7 @@ export async function recordLinktreeEventAsync(
   }
 
   db.linktrees = db.linktrees || {};
-  db.linktrees[cfg.slug] = cfg;
+  db.linktrees[cfg.storeSlug] = cfg;
   saveDb(db);
   await persistLinktreeToCloud(cfg);
   return true;

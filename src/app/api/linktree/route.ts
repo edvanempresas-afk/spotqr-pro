@@ -27,14 +27,22 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({
-    success: true,
-    linktree: resolved.linktree,
-    storeSlug: resolved.storeSlug,
-    storeMode: resolved.storeMode,
-    storeTitle: resolved.storeTitle,
-    isPro: resolved.isPro,
-  });
+  return NextResponse.json(
+    {
+      success: true,
+      linktree: resolved.linktree,
+      storeSlug: resolved.storeSlug,
+      bioSlug: resolved.bioSlug,
+      storeMode: resolved.storeMode,
+      storeTitle: resolved.storeTitle,
+      isPro: resolved.isPro,
+    },
+    {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
+    }
+  );
 }
 
 export async function POST(request: NextRequest) {

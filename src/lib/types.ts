@@ -521,6 +521,7 @@ export interface DeveloperSettings {
   mpAffiliatePointUrl?: string;
   proPriceReais?: number;
   ntfyTopic?: string;
+  portfolioBioSlug?: string;
 }
 
 export type DeveloperNotificationType =

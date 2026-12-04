@@ -11,7 +11,10 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import { ImageUploadPreset } from '@/lib/image-upload';
+import {
+  ImageUploadPreset,
+  encodeAvatarForSocialCompatibility,
+} from '@/lib/image-upload';
 
 interface ImageCropModalProps {
   isOpen: boolean;
@@ -28,6 +31,7 @@ const VIEWPORT_DIMS: Record<
 > = {
   product: { vpW: 272, vpH: 272, outW: 640, outH: 640, quality: 0.82 },
   logo: { vpW: 272, vpH: 272, outW: 360, outH: 360, quality: 0.86 },
+  avatar: { vpW: 272, vpH: 272, outW: 420, outH: 420, quality: 0.88 },
   cover: { vpW: 336, vpH: 156, outW: 1200, outH: 560, quality: 0.8 },
 };
 
@@ -147,7 +151,7 @@ export default function ImageCropModal({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      if (preset !== 'logo') {
+      if (preset !== 'logo' && preset !== 'avatar') {
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(0, 0, outW, outH);
       }
@@ -170,8 +174,10 @@ export default function ImageCropModal({
       );
       ctx.restore();
 
-      const mime = preset === 'logo' ? 'image/webp' : 'image/jpeg';
-      const resultDataUrl = canvas.toDataURL(mime, quality);
+      const resultDataUrl =
+        preset === 'avatar'
+          ? encodeAvatarForSocialCompatibility(canvas, ctx, quality)
+          : canvas.toDataURL(preset === 'logo' ? 'image/webp' : 'image/jpeg', quality);
       onConfirm(resultDataUrl);
     } catch {
       alert(
@@ -185,6 +191,8 @@ export default function ImageCropModal({
   const defaultTitle =
     preset === 'logo'
       ? 'Enquadrar Logo da Empresa'
+      : preset === 'avatar'
+      ? 'Enquadrar Foto do Perfil / Bio'
       : preset === 'cover'
       ? 'Enquadrar Imagem de Fundo (Banner)'
       : 'Enquadrar Foto do Produto';
@@ -220,7 +228,7 @@ export default function ImageCropModal({
             onPointerCancel={handlePointerUp}
             style={{ width: vpW, height: vpH, touchAction: 'none' }}
             className={`relative overflow-hidden rounded-2xl border-2 border-emerald-500/80 shadow-glow select-none ${
-              preset === 'logo' ? 'bg-slate-900' : 'bg-[#0b0f17]'
+              preset === 'logo' || preset === 'avatar' ? 'bg-slate-900' : 'bg-[#0b0f17]'
             } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
           >
             <img
