@@ -762,11 +762,14 @@ export function isCloudPersistenceConfigured(): boolean {
 
 async function kvRequestWithStatus(
   command: unknown[]
-): Promise<{ ok: boolean; result: any }> {
+): Promise<{ ok: boolean; result: any; errorCode?: string }> {
   const cfg = getCloudKVConfig();
-  if (!cfg) return { ok: false, result: null };
+  if (!cfg) return { ok: false, result: null, errorCode: 'missing_env' };
 
-  const maxAttempts = 3;
+  const retryDelaysMs = [180, 400, 800, 1400];
+  const maxAttempts = retryDelaysMs.length + 1;
+  let lastErrorCode = 'unknown';
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const fetchOpts: RequestInit = {
@@ -778,8 +781,11 @@ async function kvRequestWithStatus(
         body: JSON.stringify(command),
         cache: 'no-store',
       };
-      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-        fetchOpts.signal = AbortSignal.timeout(5000);
+      if (
+        typeof AbortSignal !== 'undefined' &&
+        typeof AbortSignal.timeout === 'function'
+      ) {
+        fetchOpts.signal = AbortSignal.timeout(4500);
       }
 
       const res = await fetch(cfg.url, fetchOpts);
@@ -788,21 +794,26 @@ async function kvRequestWithStatus(
         return { ok: true, result: data?.result ?? null };
       }
 
+      lastErrorCode = `http_${res.status}`;
       const retryable = res.status === 429 || res.status >= 500;
       if (!retryable || attempt === maxAttempts) {
         console.error('[SpotQR Cloud KV] HTTP error:', res.status);
-        return { ok: false, result: null };
+        return { ok: false, result: null, errorCode: lastErrorCode };
       }
-    } catch (err) {
+    } catch (err: any) {
+      lastErrorCode =
+        err?.name === 'TimeoutError' || err?.name === 'AbortError'
+          ? 'timeout'
+          : 'network';
       if (attempt === maxAttempts) {
         console.error('[SpotQR Cloud KV] Network error:', err);
-        return { ok: false, result: null };
+        return { ok: false, result: null, errorCode: lastErrorCode };
       }
     }
-    await new Promise((r) => setTimeout(r, 90 * attempt));
+    await new Promise((r) => setTimeout(r, retryDelaysMs[attempt - 1] || 500));
   }
 
-  return { ok: false, result: null };
+  return { ok: false, result: null, errorCode: lastErrorCode };
 }
 
 async function kvRequest(command: unknown[]): Promise<any> {
@@ -4343,6 +4354,29 @@ export function getSuggestedSegmentForUser(
 }
 
 const LINKTREE_SLUG_INDEX_CLOUD_KEY = 'spotqr:linktree_slug_index';
+const LINKTREE_BACKUP_KEY_PREFIX = 'spotqr:linktree_backup:';
+
+function parseLinktreeJson(raw: unknown): LinktreeConfig | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as LinktreeConfig;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isLinktreeCustomizedConfig(cfg?: LinktreeConfig | null): boolean {
+  if (!cfg) return false;
+  if (cfg.avatarUrl && cfg.avatarUrl.trim().length > 0) return true;
+  if (cfg.themePreset && cfg.themePreset !== 'midnight_neon' && cfg.themePreset !== 'emerald_pro') {
+    return true;
+  }
+  if (cfg.slug && cfg.storeSlug && cfg.slug !== cfg.storeSlug) return true;
+  if ((cfg.customLinks?.length || 0) > 3) return true;
+  if ((cfg.socialLinks?.length || 0) > 2) return true;
+  return false;
+}
 
 export async function syncLinktreeSlugIndexFromCloud(): Promise<boolean> {
   if (!getCloudKVConfig()) return true;
@@ -4375,40 +4409,70 @@ export async function persistLinktreeSlugIndexToCloud(): Promise<void> {
   ]);
 }
 
-export async function syncLinktreeFromCloud(
-  backingSlug: string
-): Promise<{ ok: boolean; found: boolean }> {
+export async function syncLinktreeFromCloud(backingSlug: string): Promise<{
+  ok: boolean;
+  found: boolean;
+  source: 'cloud' | 'backup' | 'none';
+  errorCode?: string;
+}> {
   if (!backingSlug || !getCloudKVConfig()) {
-    return { ok: true, found: false };
+    return { ok: true, found: false, source: 'none' };
   }
-  const { ok, result: raw } = await kvRequestWithStatus([
-    'GET',
+  const { ok, result: results, errorCode } = await kvRequestWithStatus([
+    'MGET',
     `spotqr:linktree:${backingSlug}`,
+    `${LINKTREE_BACKUP_KEY_PREFIX}${backingSlug}`,
   ]);
-  if (!ok) return { ok: false, found: false };
-  if (typeof raw !== 'string' || !raw) return { ok: true, found: false };
-  try {
-    const parsed: LinktreeConfig = JSON.parse(raw);
-    const db = ensureDb();
-    db.linktrees = db.linktrees || {};
-    db.linktrees[backingSlug] = parsed;
-    saveDb(db);
-    return { ok: true, found: true };
-  } catch {
-    return { ok: true, found: false };
+  if (!ok) return { ok: false, found: false, source: 'none', errorCode };
+
+  const primary = Array.isArray(results) ? parseLinktreeJson(results[0]) : null;
+  const backup = Array.isArray(results) ? parseLinktreeJson(results[1]) : null;
+  const chosen = primary || backup;
+  if (!chosen) return { ok: true, found: false, source: 'none' };
+
+  const db = ensureDb();
+  db.linktrees = db.linktrees || {};
+  db.linktrees[backingSlug] = chosen;
+  saveDb(db);
+
+  // Heal primary key seamlessly if restored from backup
+  if (!primary && backup) {
+    await kvRequest([
+      'SET',
+      `spotqr:linktree:${backingSlug}`,
+      JSON.stringify(backup),
+    ]);
   }
+
+  return {
+    ok: true,
+    found: true,
+    source: primary ? 'cloud' : 'backup',
+  };
 }
 
 export async function persistLinktreeToCloud(
-  config: LinktreeConfig
-): Promise<void> {
+  config: LinktreeConfig,
+  options?: { updateBackup?: boolean }
+): Promise<boolean> {
   const storageKey = config?.storeSlug || config?.slug;
-  if (!storageKey || !getCloudKVConfig()) return;
-  await kvRequest([
+  if (!storageKey || !getCloudKVConfig()) return false;
+  const serialized = JSON.stringify(config);
+  const res = await kvRequestWithStatus([
     'SET',
     `spotqr:linktree:${storageKey}`,
-    JSON.stringify(config),
+    serialized,
   ]);
+  if (!res.ok) return false;
+
+  if (options?.updateBackup && isLinktreeCustomizedConfig(config)) {
+    await kvRequestWithStatus([
+      'SET',
+      `${LINKTREE_BACKUP_KEY_PREFIX}${storageKey}`,
+      serialized,
+    ]);
+  }
+  return true;
 }
 
 function setLinktreeSlugMappingInDb(
@@ -4504,15 +4568,81 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
   storeTitle: string;
   isPro: boolean;
   cloudSyncOk: boolean;
+  foundInStorage: boolean;
+  source: 'cloud' | 'backup' | 'memory' | 'fallback_default';
+  syncError?: string;
   qr?: DynamicQRRecord;
   menu?: RestaurantMenu;
 } | null> {
-  await syncDbFromCloud();
-  const indexOk = await syncLinktreeSlugIndexFromCloud();
   const db = ensureDb();
-
   const trimmedRaw = String(rawSlug || '').trim().toLowerCase();
   const cleanRaw = normalizeFriendlySlug(rawSlug) || trimmedRaw;
+
+  let fastOk = true;
+  let fastSyncError: string | undefined;
+  let fastFound = false;
+  let fastSource: 'cloud' | 'backup' | 'memory' | 'fallback_default' = 'fallback_default';
+
+  // Single-round-trip MGET for settings, slug index, and portfolio primary + backup
+  if (getCloudKVConfig()) {
+    const fastRes = await kvRequestWithStatus([
+      'MGET',
+      'spotqr:settings',
+      LINKTREE_SLUG_INDEX_CLOUD_KEY,
+      `spotqr:linktree:${DEVELOPER_PORTFOLIO_SLUG}`,
+      `${LINKTREE_BACKUP_KEY_PREFIX}${DEVELOPER_PORTFOLIO_SLUG}`,
+    ]);
+    fastOk = fastRes.ok;
+    fastSyncError = fastRes.errorCode;
+
+    if (fastRes.ok && Array.isArray(fastRes.result)) {
+      let modified = false;
+      if (typeof fastRes.result[0] === 'string' && fastRes.result[0]) {
+        try {
+          const parsedSettings = JSON.parse(fastRes.result[0]) as DeveloperSettings;
+          db.developerSettings = {
+            ...initialData.developerSettings,
+            ...parsedSettings,
+          };
+          modified = true;
+        } catch {
+          // ignore
+        }
+      }
+      if (typeof fastRes.result[1] === 'string' && fastRes.result[1]) {
+        try {
+          const parsedIndex = JSON.parse(fastRes.result[1]) as Record<string, string>;
+          if (parsedIndex && typeof parsedIndex === 'object') {
+            db.linktreeSlugIndex = { ...(db.linktreeSlugIndex || {}), ...parsedIndex };
+            modified = true;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      const portPrimary = parseLinktreeJson(fastRes.result[2]);
+      const portBackup = parseLinktreeJson(fastRes.result[3]);
+      const chosenPort = portPrimary || portBackup;
+      if (chosenPort) {
+        db.linktrees = db.linktrees || {};
+        db.linktrees[DEVELOPER_PORTFOLIO_SLUG] = chosenPort;
+        fastFound = true;
+        fastSource = portPrimary ? 'cloud' : 'backup';
+        modified = true;
+
+        if (!portPrimary && portBackup) {
+          await kvRequestWithStatus([
+            'SET',
+            `spotqr:linktree:${DEVELOPER_PORTFOLIO_SLUG}`,
+            JSON.stringify(portBackup),
+          ]);
+        }
+      }
+      if (modified) saveDb(db);
+    }
+  }
+
   const indexedTarget =
     db.linktreeSlugIndex?.[cleanRaw] || db.linktreeSlugIndex?.[trimmedRaw];
 
@@ -4522,8 +4652,23 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
 
   if (isPortfolio) {
     db.linktrees = db.linktrees || {};
-    const ltSync = await syncLinktreeFromCloud(DEVELOPER_PORTFOLIO_SLUG);
-    const existing = db.linktrees[DEVELOPER_PORTFOLIO_SLUG];
+    let existing = db.linktrees[DEVELOPER_PORTFOLIO_SLUG];
+
+    // If cold cache wasn't hit by fast MGET yet, inspect once cleanly
+    if (!existing && fastOk && getCloudKVConfig()) {
+      const retryPort = await syncLinktreeFromCloud(DEVELOPER_PORTFOLIO_SLUG);
+      if (retryPort.found) {
+        existing = db.linktrees[DEVELOPER_PORTFOLIO_SLUG];
+        fastFound = true;
+        fastSource = retryPort.source === 'backup' ? 'backup' : 'cloud';
+      }
+    }
+
+    if (existing && !fastFound) {
+      fastSource = 'memory';
+      fastFound = true;
+    }
+
     const defaults = createDefaultPortfolioLinktreeConfig({
       developerName: db.developerSettings?.developerName,
       agencyHeadline: db.developerSettings?.agencyHeadline,
@@ -4561,10 +4706,14 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
       storeMode: 'catalog',
       storeTitle: merged.displayName,
       isPro: true,
-      cloudSyncOk: indexOk && ltSync.ok,
+      cloudSyncOk: fastOk,
+      foundInStorage: fastFound,
+      source: existing ? fastSource : 'fallback_default',
+      syncError: fastSyncError,
     };
   }
 
+  await syncDbFromCloud();
   const lookupSlug = indexedTarget || rawSlug;
   const resolved = await resolveShowcaseForOrderAsync(db, lookupSlug);
   if (!resolved) {
@@ -4600,12 +4749,23 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
   );
 
   let existing: LinktreeConfig | undefined;
-  let allCloudSyncsOk = indexOk;
+  let allCloudSyncsOk = fastOk;
+  let storeSource: 'cloud' | 'backup' | 'memory' | 'fallback_default' = 'fallback_default';
+  let storeSyncError = fastSyncError;
   for (const cand of aliases) {
     const ltSync = await syncLinktreeFromCloud(cand);
-    if (!ltSync.ok) allCloudSyncsOk = false;
+    if (!ltSync.ok) {
+      allCloudSyncsOk = false;
+      storeSyncError = ltSync.errorCode || storeSyncError;
+    }
     if (db.linktrees[cand]) {
       existing = db.linktrees[cand];
+      storeSource =
+        ltSync.source === 'backup'
+          ? 'backup'
+          : ltSync.found
+          ? 'cloud'
+          : 'memory';
       break;
     }
   }
@@ -4651,6 +4811,9 @@ export async function resolveLinktreeForStoreAsync(rawSlug: string): Promise<{
     storeTitle,
     isPro,
     cloudSyncOk: allCloudSyncsOk,
+    foundInStorage: Boolean(existing),
+    source: existing ? storeSource : 'fallback_default',
+    syncError: storeSyncError,
     qr,
     menu,
   };
@@ -4673,6 +4836,15 @@ export async function saveLinktreeForStoreAsync(params: {
       success: false,
       status: 404,
       error: 'Loja / catálogo não encontrado.',
+    };
+  }
+
+  if (isCloudPersistenceConfigured() && !current.cloudSyncOk) {
+    return {
+      success: false,
+      status: 503,
+      error:
+        'Não foi possível confirmar seus dados na nuvem neste instante. Recarregue o editor antes de salvar para proteger suas edições.',
     };
   }
 
@@ -4784,10 +4956,10 @@ export async function saveLinktreeForStoreAsync(params: {
         })
     : prev.socialLinks;
 
-  const cleanAvatar =
-    typeof inc.avatarUrl === 'string'
-      ? inc.avatarUrl.trim().slice(0, 400_000)
-      : prev.avatarUrl;
+  const hasExplicitAvatarField = typeof inc.avatarUrl === 'string';
+  const cleanAvatar = hasExplicitAvatarField
+    ? inc.avatarUrl!.trim().slice(0, 400_000)
+    : prev.avatarUrl;
 
   const nextConfig: LinktreeConfig = {
     slug: nextBioSlug,
@@ -4800,10 +4972,12 @@ export async function saveLinktreeForStoreAsync(params: {
       prev.displayName,
     bio: String(inc.bio ?? prev.bio).trim().slice(0, 180),
     avatarUrl:
-      cleanAvatar &&
-      (cleanAvatar.startsWith('data:image/') ||
-        cleanAvatar.startsWith('/') ||
-        /^https?:\/\//i.test(cleanAvatar))
+      hasExplicitAvatarField && cleanAvatar === ''
+        ? ''
+        : cleanAvatar &&
+          (cleanAvatar.startsWith('data:image/') ||
+            cleanAvatar.startsWith('/') ||
+            /^https?:\/\//i.test(cleanAvatar))
         ? cleanAvatar
         : prev.avatarUrl,
     avatarShape: inc.avatarShape || prev.avatarShape,
@@ -4867,7 +5041,7 @@ export async function saveLinktreeForStoreAsync(params: {
   }
   saveDb(db);
 
-  await persistLinktreeToCloud(nextConfig);
+  await persistLinktreeToCloud(nextConfig, { updateBackup: true });
   if (bioSlugChanged) {
     await persistLinktreeSlugIndexToCloud();
     if (isPortfolio) {
@@ -4917,8 +5091,11 @@ export async function recordLinktreeEventAsync(
 ): Promise<boolean> {
   const resolved = await resolveLinktreeForStoreAsync(rawSlug);
   if (!resolved || !resolved.isPro) return false;
-  // Never overwrite cloud KV with fallback defaults if cloud sync had a transient error
-  if (isCloudPersistenceConfigured() && !resolved.cloudSyncOk) {
+  // Never overwrite cloud KV with fallback defaults if cloud sync failed OR if not saved yet
+  if (
+    isCloudPersistenceConfigured() &&
+    (!resolved.cloudSyncOk || !resolved.foundInStorage)
+  ) {
     return false;
   }
 

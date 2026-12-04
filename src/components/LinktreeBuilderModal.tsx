@@ -89,12 +89,29 @@ export default function LinktreeBuilderModal({
   const [bioSlugDraft, setBioSlugDraft] = useState('');
   const [slugSuggestions, setSlugSuggestions] = useState<string[]>([]);
   const [applyingSlug, setApplyingSlug] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [localBackupConfig, setLocalBackupConfig] = useState<LinktreeConfig | null>(null);
   const [slugFeedback, setSlugFeedback] = useState<{
     type: 'success' | 'error' | 'available' | 'same';
     text: string;
   } | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const slugCardRef = useRef<HTMLDivElement | null>(null);
+
+  const saveLocalDraftSnapshot = (lt: LinktreeConfig) => {
+    if (typeof window === 'undefined') return;
+    const isRich =
+      Boolean(lt.avatarUrl) ||
+      (lt.themePreset !== 'midnight_neon' && lt.themePreset !== 'emerald_pro') ||
+      (lt.customLinks?.length || 0) > 3;
+    if (!isRich) return;
+    try {
+      const key = `spotqr_linktree_backup_${lt.storeSlug || slug}`;
+      localStorage.setItem(key, JSON.stringify(lt));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
 
   const loadSlugMetadata = async (backing: string, titleStr?: string) => {
     try {
@@ -119,44 +136,92 @@ export default function LinktreeBuilderModal({
     setLoading(true);
     setErrorMsg(null);
     setSlugFeedback(null);
+    setLocalBackupConfig(null);
 
-    fetch(`/api/linktree?slug=${encodeURIComponent(slug)}&t=${Date.now()}`, {
-      cache: 'no-store',
-    })
-      .then((res) => res.json())
-      .then((data) => {
+    const fetchWithRetry = async () => {
+      const retryWaits = [0, 700, 1200];
+      for (let attempt = 0; attempt < retryWaits.length; attempt++) {
         if (!active) return;
-        if (data?.success && data.linktree) {
-          const lt = data.linktree as LinktreeConfig;
-          setConfig(lt);
-          setBioSlugDraft(lt.slug || lt.storeSlug || slug);
-          setIsPro(Boolean(data.isPro));
-          loadSlugMetadata(lt.storeSlug || slug, lt.displayName);
-
-          if (lt.avatarUrl?.startsWith('data:image/webp')) {
-            normalizeAvatarDataUrlForShare(lt.avatarUrl).then((upgraded) => {
-              if (active && upgraded !== lt.avatarUrl) {
-                setConfig((prev) =>
-                  prev ? { ...prev, avatarUrl: upgraded } : prev
-                );
-              }
-            });
-          }
-        } else {
-          setErrorMsg(data?.error || 'Não foi possível carregar o Linktree.');
+        if (retryWaits[attempt] > 0) {
+          await new Promise((r) => setTimeout(r, retryWaits[attempt]));
         }
-      })
-      .catch(() => {
-        if (active) setErrorMsg('Erro de conexão ao carregar Linktree.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+        try {
+          const res = await fetch(
+            `/api/linktree?slug=${encodeURIComponent(slug)}&t=${Date.now()}`,
+            { cache: 'no-store' }
+          );
+          const data = await res.json().catch(() => null);
+          if (!active) return;
+
+          if (res.ok && data?.success && data.linktree) {
+            const lt = data.linktree as LinktreeConfig;
+            setConfig(lt);
+            setBioSlugDraft(lt.slug || lt.storeSlug || slug);
+            setIsPro(Boolean(data.isPro));
+            saveLocalDraftSnapshot(lt);
+            loadSlugMetadata(lt.storeSlug || slug, lt.displayName);
+
+            // Offer 1-click restore if cloud holds uncustomized defaults while local browser kept an edited snapshot
+            if (typeof window !== 'undefined' && !lt.avatarUrl) {
+              try {
+                const rawBak = localStorage.getItem(
+                  `spotqr_linktree_backup_${lt.storeSlug || slug}`
+                );
+                if (rawBak) {
+                  const parsedBak = JSON.parse(rawBak) as LinktreeConfig;
+                  const cloudLooksDefault =
+                    !lt.avatarUrl &&
+                    lt.themePreset === 'midnight_neon' &&
+                    (lt.customLinks?.length || 0) <= 3;
+                  const bakLooksRich =
+                    Boolean(parsedBak?.avatarUrl) ||
+                    parsedBak?.themePreset !== 'midnight_neon' ||
+                    (parsedBak?.customLinks?.length || 0) > 3;
+                  if (cloudLooksDefault && bakLooksRich) {
+                    setLocalBackupConfig(parsedBak);
+                  }
+                }
+              } catch {
+                // ignore malformed local backup
+              }
+            }
+
+            if (lt.avatarUrl?.startsWith('data:image/webp')) {
+              normalizeAvatarDataUrlForShare(lt.avatarUrl).then((upgraded) => {
+                if (active && upgraded !== lt.avatarUrl) {
+                  setConfig((prev) =>
+                    prev ? { ...prev, avatarUrl: upgraded } : prev
+                  );
+                }
+              });
+            }
+            setLoading(false);
+            return;
+          }
+
+          if (res.status !== 503 || attempt === retryWaits.length - 1) {
+            setErrorMsg(
+              data?.error ||
+                'Não foi possível sincronizar o Linktree da nuvem agora.'
+            );
+            setLoading(false);
+            return;
+          }
+        } catch {
+          if (attempt === retryWaits.length - 1 && active) {
+            setErrorMsg('Erro de conexão ao carregar Linktree.');
+            setLoading(false);
+          }
+        }
+      }
+    };
+
+    fetchWithRetry();
 
     return () => {
       active = false;
     };
-  }, [isOpen, slug]);
+  }, [isOpen, slug, reloadNonce]);
 
   useEffect(() => {
     if (!isOpen || !config) return;
@@ -272,6 +337,7 @@ export default function LinktreeBuilderModal({
       if (data.linktree) {
         setConfig(data.linktree);
         setBioSlugDraft(data.linktree.slug || targetSlug);
+        saveLocalDraftSnapshot(data.linktree);
       }
       setSlugFeedback({
         type: 'success',
@@ -327,6 +393,8 @@ export default function LinktreeBuilderModal({
       }
       setConfig(data.linktree);
       setBioSlugDraft(data.linktree.slug || effectiveSlug);
+      saveLocalDraftSnapshot(data.linktree);
+      setLocalBackupConfig(null);
       loadSlugMetadata(effectiveSlug, data.linktree.displayName);
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2600);
@@ -673,16 +741,58 @@ export default function LinktreeBuilderModal({
         )}
 
         {errorMsg && (
-          <div className="mx-4 mt-3 px-4 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs font-semibold">
-            {errorMsg}
+          <div className="mx-4 mt-3 px-4 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="px-3 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 text-white font-bold text-[11px] transition"
+            >
+              Tentar Reconectar
+            </button>
+          </div>
+        )}
+
+        {localBackupConfig && config && (
+          <div className="mx-4 mt-3 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Encontramos uma versão personalizada anterior salva neste navegador (com seu tema/foto/links).
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setConfig({
+                  ...localBackupConfig,
+                  storeSlug: config.storeSlug,
+                  slug: bioSlugDraft || localBackupConfig.slug || config.slug,
+                });
+                setLocalBackupConfig(null);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] transition"
+            >
+              Restaurar Edições Locais
+            </button>
           </div>
         )}
 
         {/* Main Workspace Split Screen */}
-        {loading || !config ? (
+        {loading ? (
           <div className="flex-1 flex items-center justify-center text-slate-400 text-xs gap-2">
             <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
             <span>Montando seu Studio de Linktree...</span>
+          </div>
+        ) : !config ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-slate-300 text-xs gap-3 px-6 text-center">
+            <p className="max-w-md text-slate-400">
+              Por segurança, bloqueamos a abertura do editor no modo padrão enquanto a conexão com a nuvem é reestabelecida, para não sobrescrever suas edições.
+            </p>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider transition"
+            >
+              Reconectar e Carregar Dados
+            </button>
           </div>
         ) : (
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">

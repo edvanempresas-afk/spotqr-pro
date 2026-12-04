@@ -2,7 +2,11 @@ import type { Metadata } from 'next';
 import { unstable_noStore as noStore } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import PublicLinktreeView from '@/components/PublicLinktreeView';
-import { resolveLinktreeForStoreAsync } from '@/lib/db';
+import LinktreeSyncRecovery from '@/components/LinktreeSyncRecovery';
+import {
+  isCloudPersistenceConfigured,
+  resolveLinktreeForStoreAsync,
+} from '@/lib/db';
 import { normalizeFriendlySlug } from '@/lib/slugs';
 
 export const dynamic = 'force-dynamic';
@@ -73,9 +77,27 @@ export default async function BioLinktreePage({
   params: { slug: string };
 }) {
   noStore();
-  const resolved = await resolveLinktreeForStoreAsync(params.slug);
+  let resolved = await resolveLinktreeForStoreAsync(params.slug);
   if (!resolved) {
     notFound();
+  }
+
+  if (
+    isCloudPersistenceConfigured() &&
+    !resolved.cloudSyncOk &&
+    !resolved.foundInStorage
+  ) {
+    await new Promise((r) => setTimeout(r, 450));
+    const retried = await resolveLinktreeForStoreAsync(params.slug);
+    if (retried) resolved = retried;
+  }
+
+  if (
+    isCloudPersistenceConfigured() &&
+    !resolved.cloudSyncOk &&
+    !resolved.foundInStorage
+  ) {
+    return <LinktreeSyncRecovery slug={params.slug} />;
   }
 
   const canonicalSlug = (

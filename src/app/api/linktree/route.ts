@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedClientUser } from '@/lib/client-auth';
 import { isAdminRequestAuthenticated } from '@/lib/admin-auth';
 import {
+  isCloudPersistenceConfigured,
   recordLinktreeEventAsync,
   resolveLinktreeForStoreAsync,
   saveLinktreeForStoreAsync,
@@ -27,6 +28,27 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (
+    isCloudPersistenceConfigured() &&
+    !resolved.cloudSyncOk &&
+    !resolved.foundInStorage
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        retryable: true,
+        syncError: resolved.syncError || 'cloud_unavailable',
+        error: 'Reconectando com os dados salvos na nuvem. Aguarde um instante.',
+      },
+      {
+        status: 503,
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        },
+      }
+    );
+  }
+
   return NextResponse.json(
     {
       success: true,
@@ -36,6 +58,9 @@ export async function GET(request: NextRequest) {
       storeMode: resolved.storeMode,
       storeTitle: resolved.storeTitle,
       isPro: resolved.isPro,
+      cloudSyncOk: resolved.cloudSyncOk,
+      source: resolved.source,
+      syncError: resolved.syncError,
     },
     {
       headers: {
